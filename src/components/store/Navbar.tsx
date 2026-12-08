@@ -71,12 +71,14 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
     setIsAccountOpen(false);
   };
 
-  const navLinks = settings?.navLinks || [
+  const allNavLinks = settings?.navLinks || [
     { label: 'COLEÇÕES', href: '/#colecoes' },
     { label: 'PRODUTOS', href: '/produtos' },
     { label: 'MAIS VENDIDOS', href: '/#mais-vendidos' },
     { label: 'SALE', href: '/economize', highlight: true },
   ];
+  // Links provisórios (ex.: NATAL) somem sozinhos depois de hideAfter (ISO).
+  const navLinks = allNavLinks.filter((l: any) => !l.hideAfter || new Date(l.hideAfter).getTime() > Date.now());
 
   const isHomePage = pathname === '/';
   const isTransparent = isHomePage && !scrolled;

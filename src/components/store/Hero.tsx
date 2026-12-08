@@ -90,6 +90,8 @@ const HeroSlide = React.memo(({ banner, idx, isActive, isLoaded, isMobile, onSho
     }
   };
 
+  // Banner com arte própria para celular (ex.: campanhas sazonais com texto na imagem).
+  const imageSrc = isMobile && banner.mobileImageUrl ? banner.mobileImageUrl : banner.imageUrl;
   const optimizedVideoUrl = buildBannerUrl(banner.imageUrl, isMobile, 100, 'video');
   const posterUrl = buildBannerUrl(banner.imageUrl, isMobile, banner.imageZoom || 100, 'image', true);
 
@@ -125,7 +127,7 @@ const HeroSlide = React.memo(({ banner, idx, isActive, isLoaded, isMobile, onSho
           ) : (
             <Image
               loader={bannerLoader}
-              src={banner.imageUrl}
+              src={imageSrc}
               alt={banner.title || "Banner Toda Bela"}
               fill
               priority={idx === 0}
@@ -241,7 +243,10 @@ export function Hero({ onShopNow }: { onShopNow?: () => void }) {
   const displayBanners = useMemo(() => {
     if (!hasHydrated) return [];
     if (banners && banners.length > 0) {
-      return [...banners].sort((a, b) => (a.order || 0) - (b.order || 0));
+      // Banners provisórios somem sozinhos depois de expiresAt (ISO).
+      const now = Date.now();
+      const live = banners.filter((b: any) => !b.expiresAt || new Date(b.expiresAt).getTime() > now);
+      return [...live].sort((a, b) => (a.order || 0) - (b.order || 0));
     }
     if (cachedBanner) {
       return [cachedBanner];
