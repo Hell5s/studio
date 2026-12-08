@@ -5,12 +5,14 @@ import { Ruler } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { sizeLabel } from './utils';
 import { extractMeasureLines, isCompleteChart, parseSizeChart } from '@/lib/size-guide';
+import { referenceChart } from '@/lib/size-reference';
 
 // Guia de medidas da página do produto: tabela montada a partir da descrição quando ela
 // traz as medidas completas; senão, o trecho original com as medidas; e sempre o "como se medir".
 export function SizeGuide({ description, sizes }: { description?: string; sizes?: string[] }) {
   const [open, setOpen] = useState(false);
   const chart = useMemo(() => parseSizeChart(description, sizes), [description, sizes]);
+  const reference = useMemo(() => referenceChart(sizes), [sizes]);
   const excerpt = useMemo(() => (isCompleteChart(chart) ? [] : extractMeasureLines(description)), [chart, description]);
 
   return (
@@ -56,10 +58,34 @@ export function SizeGuide({ description, sizes }: { description?: string; sizes?
             <div className="rounded-xl bg-secondary/20 p-4 space-y-1 text-xs text-primary/80">
               {excerpt.map((line, i) => <p key={i}>{line.replace(/\*\*/g, '').replace(/^[✔✅•*\-\s]+/, '')}</p>)}
             </div>
-          ) : (
+          ) : reference.length === 0 && (
             <p className="rounded-xl bg-secondary/20 p-4 text-xs text-primary/80">
               Esta peça ainda não tem a tabela de medidas cadastrada. Fale com a gente antes de comprar, que ajudamos você a escolher o tamanho.
             </p>
+          )}
+
+          {!isCompleteChart(chart) && reference.length > 0 && (
+            <div className="overflow-x-auto -mx-2">
+              <p className="px-2 pb-2 text-xs font-bold uppercase tracking-widest text-accent">Medidas do corpo (referência)</p>
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="text-xs uppercase tracking-widest text-muted-foreground">
+                    <th className="px-2 py-2">Tamanho</th><th className="px-2 py-2">Busto</th><th className="px-2 py-2">Cintura</th><th className="px-2 py-2">Quadril</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-primary/5">
+                  {reference.map(r => (
+                    <tr key={r.size}>
+                      <td className="px-2 py-2 font-bold text-primary">{sizeLabel(r.size)}</td>
+                      <td className="px-2 py-2 whitespace-nowrap">{r.busto}</td>
+                      <td className="px-2 py-2 whitespace-nowrap">{r.cintura}</td>
+                      <td className="px-2 py-2 whitespace-nowrap">{r.quadril}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="px-2 pt-2 text-sm text-gray-700 italic">Medidas do corpo, não da peça. A modelagem pode variar; em dúvida, fale com a gente antes de comprar.</p>
+            </div>
           )}
 
           <div className="space-y-2 pt-2">
