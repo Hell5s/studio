@@ -141,6 +141,8 @@ export const ProductCard = React.memo(function ProductCard({
   const SLIDE_MS = 2200;
   const [slide, setSlide] = useState(0);
   const [playing, setPlaying] = useState(false);
+  // Fotos já carregadas: só trocamos para uma foto pronta, senão o card fica em branco até ela baixar.
+  const [loadedImgs, setLoadedImgs] = useState<Record<number, boolean>>({});
   const cardRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -167,6 +169,8 @@ export const ProductCard = React.memo(function ProductCard({
     io.observe(el);
     return () => io.disconnect();
   }, [gallery.length]);
+
+  const shown = slide === 0 || loadedImgs[slide] ? slide : 0;
 
   const canHover = () => matchMedia('(hover: hover)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -195,8 +199,9 @@ export const ProductCard = React.memo(function ProductCard({
                 src={src}
                 alt={i === 0 ? name : ''}
                 fill
-                loading="lazy"
-                className={cn("tb-img object-cover", i === slide && "tb-on")}
+                loading={i === 0 ? 'lazy' : 'eager'}
+                onLoad={() => setLoadedImgs(m => (m[i] ? m : { ...m, [i]: true }))}
+                className={cn("tb-img object-cover", i === shown && "tb-on")}
                 style={{ objectPosition: '50% 15%' }}
                 sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                 onError={i === 0 ? () => setHasError(true) : undefined}
