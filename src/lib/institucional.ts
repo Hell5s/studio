@@ -153,7 +153,7 @@ Sim, desde que ele ainda não tenha sido enviado. Fale com a gente o quanto ante
 
 ## Entrega
 ### Qual o prazo de entrega?
-O prazo é de 10 a 20 dias úteis, contados a partir da aprovação do pagamento, e pode variar conforme a região e a transportadora.
+O prazo é de 5 a 12 dias úteis, contados a partir da aprovação do pagamento, e pode variar conforme a região e a transportadora.
 ### Como rastreio meu pedido?
 Quando o pedido é enviado, você recebe um e-mail com o código de rastreio. Você também pode consultar pela opção "Rastrear Pedido", no rodapé do site, ou em "Meus Pedidos".
 ### Como funciona o frete grátis?
