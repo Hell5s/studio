@@ -332,7 +332,7 @@ function StorefrontContent() {
       <div className="h-screen bg-background">
         <Suspense fallback={<div className="h-screen flex items-center justify-center bg-background"><Loader2 className="animate-spin text-accent" /></div>}>
           <AdminDashboard 
-            productsCount={storeProducts?.length || 0}
+            productsCount={storeProducts?.filter((p: any) => p.published !== false).length || 0}
             categoriesCount={categories?.length || 0}
             onOpenAI={() => setIsAIOpen(true)}
             onExit={() => router.push('/')}

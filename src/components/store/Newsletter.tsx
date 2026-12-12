@@ -16,10 +16,11 @@ export function Newsletter({ onAddToCart }: NewsletterProps) {
 
   const queryItems = useMemoFirebase(() => {
     if (!db) return null;
-    return query(collection(db, 'products'), limit(4), orderBy('createdAt', 'desc'));
+    return query(collection(db, 'products'), limit(12), orderBy('createdAt', 'desc'));
   }, [db]);
 
-  const { data: products, isLoading } = useCollection(queryItems);
+  const { data: rawProducts, isLoading } = useCollection(queryItems);
+  const products = rawProducts?.filter((p: any) => p.published !== false).slice(0, 4);
 
   return (
     <section className="container mx-auto px-4 md:px-6 py-16 md:py-32 border-t border-gray-100 bg-white">

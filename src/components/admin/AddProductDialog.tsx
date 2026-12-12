@@ -268,7 +268,8 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
     featured: false,
     bestseller: false,
     showInSale: false,
-    variations: [] as { color: string; image: any; images?: any[] }[]
+    variations: [] as { color: string; image: any; images?: any[]; soldOut?: boolean }[],
+    soldOutSizes: [] as string[]
   });
 
   useEffect(() => {
@@ -301,7 +302,8 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
           featured: !!product.featured,
           bestseller: !!product.bestseller,
           showInSale: !!product.showInSale,
-          variations: product.variations || []
+          variations: product.variations || [],
+          soldOutSizes: Array.isArray(product.soldOutSizes) ? product.soldOutSizes : []
         });
         setSizeInput(custom.join(', '));
 
@@ -320,7 +322,7 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
           internalNotes: '', description: '', longDescription: '',
           category: 'Vestidos', categories: [], collection: 'Nova Coleção', badge: 'Novo', image: '', 
           gallery: [], stock: '10', sizes: 'P, M, G, GG', colors: '', published: true, 
-          featured: false, bestseller: false, showInSale: false, variations: []
+          featured: false, bestseller: false, showInSale: false, variations: [], soldOutSizes: []
         });
         setSizeInput('');
         setSelectedShowcaseIds(new Set());
@@ -448,7 +450,8 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
       categories: formData.categories,
       image: finalMainImage,
       images: formData.gallery.length > 0 ? formData.gallery : [finalMainImage],
-      variations: formData.variations, 
+      variations: formData.variations,
+      soldOutSizes: formData.soldOutSizes.filter(s => finalSizes.includes(s)),
       updatedAt: serverTimestamp(),
       ...(isEdit ? {} : { createdAt: serverTimestamp() })
     };
@@ -757,6 +760,34 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
                       ))}
                     </div>
                     
+                    {(() => {
+                      const selectedSizes = Array.from(new Set([
+                        ...formData.sizes.split(',').map(s => s.trim()).filter(Boolean),
+                        ...sizeInput.split(',').map(s => s.trim()).filter(Boolean),
+                      ]));
+                      if (!selectedSizes.length) return null;
+                      return (
+                        <div className="mt-4 space-y-2">
+                          <Label className="text-[9px] font-bold uppercase text-primary/40 ml-2">Tamanhos esgotados</Label>
+                          <div className="flex flex-wrap gap-3 p-3 bg-white border border-gray-200 rounded-xl items-center">
+                            {selectedSizes.map(size => (
+                              <label key={size} className="flex items-center gap-2 cursor-pointer text-xs font-bold text-primary/80">
+                                <Checkbox
+                                  checked={formData.soldOutSizes.includes(size)}
+                                  onCheckedChange={v => setFormData(prev => ({
+                                    ...prev,
+                                    soldOutSizes: v ? [...prev.soldOutSizes, size] : prev.soldOutSizes.filter(s => s !== size),
+                                  }))}
+                                />
+                                <span className={formData.soldOutSizes.includes(size) ? 'line-through text-primary/40' : ''}>{size}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <p className="text-[9px] text-primary/40 ml-2">Tamanho marcado aparece riscado e não pode ser comprado, sem sair da lista.</p>
+                        </div>
+                      );
+                    })()}
+
                     <div className="mt-4 space-y-2">
                       <Label className="text-[9px] font-bold uppercase text-primary/40 ml-2">Outro tamanho (opcional)</Label>
                       <div className="flex flex-wrap gap-2 p-3 bg-white border border-gray-200 rounded-xl min-h-[56px] items-center">
@@ -905,6 +936,18 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
                         newVars[i].color = e.target.value;
                         setFormData({...formData, variations: newVars});
                       }} className="h-10 text-xs bg-white border-none rounded-xl px-4 flex-1" />
+
+                      <div className="flex items-center gap-2 shrink-0" title="Cor esgotada: aparece riscada na loja e não pode ser comprada">
+                        <Label className="text-[9px] font-bold uppercase text-primary/60">Esgotada</Label>
+                        <Switch
+                          checked={!!v.soldOut}
+                          onCheckedChange={checked => setFormData(prev => {
+                            const newVars = [...prev.variations];
+                            newVars[i] = { ...newVars[i], soldOut: checked };
+                            return { ...prev, variations: newVars };
+                          })}
+                        />
+                      </div>
 
                       <button onClick={() => setFormData(prev => ({ ...prev, variations: prev.variations.filter((_, idx) => idx !== i) }))} className="text-red-300 hover:text-red-500 p-2"><X className="h-5 w-5" /></button>
                       

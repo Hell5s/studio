@@ -83,7 +83,8 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
     originalPrice: '',
     image: '',
     gallery: [] as string[],
-    variations: [] as { color: string; image: string }[],
+    variations: [] as { color: string; image: string; soldOut?: boolean }[],
+    soldOutSizes: [] as string[],
     metaTitle: '',
     metaDescription: '',
     tags: '',
@@ -119,6 +120,7 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
         metaDescription: initialData.seo?.metaDescription || '',
         gallery: initialData.images || [],
         variations: initialData.variations || [],
+        soldOutSizes: Array.isArray(initialData.soldOutSizes) ? initialData.soldOutSizes : [],
         category: initialData.category || '',
         categories: initialData.categories || (initialData.category ? [initialData.category] : []),
         colors: initialData.colors?.join(', ') || '',
@@ -220,6 +222,7 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
         images: formData.gallery.length > 0 ? formData.gallery : [finalMainImage],
         colors: formData.colors.split(',').map(c => c.trim()).filter(Boolean),
         sizes: finalSizes,
+        soldOutSizes: (formData.soldOutSizes || []).filter((s: string) => finalSizes.includes(s)),
         createdAt: initialData?.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp()
       };
@@ -447,6 +450,34 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
                       ))}
                     </div>
 
+                    {(() => {
+                      const selectedSizes = Array.from(new Set([
+                        ...formData.sizes.split(',').map(s => s.trim()).filter(Boolean),
+                        ...sizeInput.split(',').map(s => s.trim()).filter(Boolean),
+                      ]));
+                      if (!selectedSizes.length) return null;
+                      return (
+                        <div className="mt-4 space-y-2">
+                          <Label className="text-[9px] font-bold uppercase text-primary/40 ml-4">Tamanhos esgotados</Label>
+                          <div className="flex flex-wrap gap-3 p-3 bg-white border border-primary/5 rounded-2xl items-center">
+                            {selectedSizes.map(size => (
+                              <label key={size} className="flex items-center gap-2 cursor-pointer text-xs font-bold text-primary/80">
+                                <Checkbox
+                                  checked={(formData.soldOutSizes || []).includes(size)}
+                                  onCheckedChange={v => setFormData(prev => ({
+                                    ...prev,
+                                    soldOutSizes: v ? [...(prev.soldOutSizes || []), size] : (prev.soldOutSizes || []).filter(s => s !== size),
+                                  }))}
+                                />
+                                <span className={(formData.soldOutSizes || []).includes(size) ? 'line-through text-primary/40' : ''}>{size}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <p className="text-[9px] text-muted-foreground ml-4">Tamanho marcado aparece riscado na loja e não pode ser comprado, sem sair da lista.</p>
+                        </div>
+                      );
+                    })()}
+
                     <div className="mt-4 space-y-2">
                       <Label className="text-[9px] font-bold uppercase text-primary/40 ml-4">Outro tamanho (opcional)</Label>
                       <div className="flex flex-wrap gap-2 p-3 bg-white border border-primary/5 rounded-2xl min-h-[56px] items-center">
@@ -543,6 +574,17 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
                     </label>
                     <Input placeholder="Cor" value={v.color} onChange={e => handleVariationChange(i, 'color', e.target.value)} className="h-12 text-xs bg-secondary/10 border-none rounded-xl px-4 flex-1" />
                     <Input placeholder="Link da imagem" value={v.image} onChange={e => handleVariationChange(i, 'image', e.target.value)} className="h-12 text-xs bg-secondary/10 border-none rounded-xl px-4 flex-[2]" />
+                    <div className="flex items-center gap-2 shrink-0" title="Cor esgotada: aparece riscada na loja e não pode ser comprada">
+                      <Label className="text-[9px] font-bold uppercase text-primary/60">Esgotada</Label>
+                      <Switch
+                        checked={!!v.soldOut}
+                        onCheckedChange={checked => setFormData(prev => {
+                          const newVars = [...prev.variations];
+                          newVars[i] = { ...newVars[i], soldOut: checked };
+                          return { ...prev, variations: newVars };
+                        })}
+                      />
+                    </div>
                     <button onClick={() => handleRemoveVariation(i)} className="text-red-300 hover:text-red-500 transition-colors p-2"><X className="h-5 w-5" /></button>
                   </div>
                 ))}

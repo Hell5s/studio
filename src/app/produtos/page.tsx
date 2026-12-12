@@ -58,7 +58,8 @@ export default function AllProductsPage() {
   const filteredAndSortedProducts = useMemo(() => {
     if (!products) return [];
     
-    let result = [...products];
+    // Produto despublicado some da vitrine de verdade.
+    let result = products.filter(p => p.published !== false);
 
     // Filtro por Tamanho
     if (selectedSizes.length > 0) {
@@ -81,7 +82,7 @@ export default function AllProductsPage() {
   const availableSizes = useMemo(() => {
     if (!products) return [];
     const sizes = new Set<string>();
-    products.forEach(p => {
+    products.filter(p => p.published !== false).forEach(p => {
       if (p.sizes && Array.isArray(p.sizes)) {
         p.sizes.forEach((s: string) => sizes.add(s));
       }

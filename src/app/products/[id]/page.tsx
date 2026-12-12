@@ -19,6 +19,7 @@ import { Loader2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { useCart } from '@/contexts/CartContext';
+import { isSoldOut } from '@/components/store/product-detail/utils';
 
 export default function ProductDetailPage() {
   const { id } = useParams();
@@ -140,6 +141,7 @@ export default function ProductDetailPage() {
                 productId={product.id}
                 activeVariation={selectedVariation}
                 video={product.video || product.videoUrl}
+                soldOut={isSoldOut(product)}
               />
             </div>
 

@@ -12,7 +12,8 @@ import { cn, getItemImageUrl } from '@/lib/utils';
 import { QuickAddPopover } from './QuickAddPopover';
 import cloudinaryLoader from '@/lib/cloudinaryLoader';
 import { useRatingStat } from './product-detail/useReviewStats';
-import { installmentText } from './product-detail/utils';
+import { installmentText, isSoldOut } from './product-detail/utils';
+import { SoldOutBadge } from './SoldOutBadge';
 
 interface ProductCardProps {
   id: string | number;
@@ -27,6 +28,8 @@ interface ProductCardProps {
   variations?: any[];
   createdAt?: any;
   images?: any[];
+  stock?: any;
+  soldOutSizes?: string[];
 }
 
 // A etiqueta "Novo" só vale para produtos cadastrados nos últimos 30 dias.
@@ -51,8 +54,11 @@ export const ProductCard = React.memo(function ProductCard({
   colors,
   variations,
   createdAt,
-  images
+  images,
+  stock,
+  soldOutSizes
 }: ProductCardProps) {
+  const soldOut = isSoldOut({ stock, sizes, colors, variations, soldOutSizes });
   const visibleBadge = badge?.trim().toLowerCase() === 'novo' && !isRecent(createdAt) ? undefined : badge;
   const { user } = useUser();
   const db = useFirestore();
@@ -118,10 +124,11 @@ export const ProductCard = React.memo(function ProductCard({
   const handleQuickAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (soldOut) return;
     
     if (onAddToCart) {
       // Passa o objeto completo do produto para garantir que o carrinho receba os dados necessários
-      onAddToCart({ id, name, price, oldPrice, badge, image, sizes, colors, variations });
+      onAddToCart({ id, name, price, oldPrice, badge, image, sizes, colors, variations, stock, soldOutSizes });
       toast({
         title: "Adicionado ao carrinho!",
         description: "O item foi reservado na sua sacola."
@@ -174,7 +181,11 @@ export const ProductCard = React.memo(function ProductCard({
 
   const canHover = () => matchMedia('(hover: hover)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const addButton = (
+  const addButton = soldOut ? (
+    <button className="tb-add !text-xs cursor-not-allowed opacity-70" title="Produto esgotado" disabled aria-disabled="true">
+      Esgotado
+    </button>
+  ) : (
     <button className="tb-add !text-xs" title="Adicionar à sacola" onClick={hasVariations ? undefined : handleQuickAdd}>
       Adicionar à sacola
     </button>
@@ -201,7 +212,7 @@ export const ProductCard = React.memo(function ProductCard({
                 fill
                 loading={i === 0 ? 'lazy' : 'eager'}
                 onLoad={() => setLoadedImgs(m => (m[i] ? m : { ...m, [i]: true }))}
-                className={cn("tb-img object-cover", i === shown && "tb-on")}
+                className={cn("tb-img object-cover", i === shown && "tb-on", soldOut && "grayscale !opacity-60")}
                 style={{ objectPosition: '50% 15%' }}
                 sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                 onError={i === 0 ? () => setHasError(true) : undefined}
@@ -214,6 +225,8 @@ export const ProductCard = React.memo(function ProductCard({
             </div>
           )}
         </Link>
+
+        {soldOut && <SoldOutBadge />}
 
         {gallery.length > 1 && (
           <div className="tb-bars" aria-hidden="true" key={playing ? 'on' : 'off'}>
@@ -239,9 +252,9 @@ export const ProductCard = React.memo(function ProductCard({
         </button>
 
         <div className="absolute z-20 left-2.5 right-2.5 bottom-2.5">
-          {hasVariations ? (
+          {hasVariations && !soldOut ? (
             <QuickAddPopover
-              product={{ id, name, price, oldPrice, badge, image, sizes, colors, variations }}
+              product={{ id, name, price, oldPrice, badge, image, sizes, colors, variations, stock, soldOutSizes }}
               onConfirm={(p) => onAddToCart?.(p)}
               trigger={addButton}
             />
