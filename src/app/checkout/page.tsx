@@ -684,6 +684,23 @@ function CheckoutContent() {
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0);
 
   const steps: Step[] = ['identificacao', 'entrega', 'pagamento'];
+
+  // Selos de confiança exibidos logo abaixo do botão de pagamento.
+  const trustSeals = (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full max-w-lg mx-auto">
+      {[
+        { icon: BadgeCheck, label: 'Pagamento pelo Mercado Pago' },
+        { icon: Lock, label: 'Compra protegida (SSL)' },
+        { icon: RefreshCw, label: 'Troca em até 7 dias' },
+        { icon: Truck, label: 'Pedido com rastreio' },
+      ].map(({ icon: Icon, label }) => (
+        <div key={label} className="flex flex-col items-center gap-1.5 rounded-xl border border-primary/15 bg-secondary/30 px-2 py-3 text-center">
+          <Icon className="h-5 w-5 text-emerald-700" />
+          <span className="text-[11px] font-bold leading-tight text-primary">{label}</span>
+        </div>
+      ))}
+    </div>
+  );
   const currentIndex = steps.indexOf(currentStep);
 
   if (isCheckingSession) {
@@ -721,7 +738,7 @@ function CheckoutContent() {
   // Fallback: só aparece se a entrada como visitante falhar.
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#FDFCFD] flex flex-col items-center justify-center px-4 py-12 w-full overflow-x-hidden">
+      <div className="min-h-screen bg-secondary/40 flex flex-col items-center justify-center px-4 py-12 w-full overflow-x-hidden">
         <div className="w-full max-w-md space-y-8">
           <div className="text-center space-y-3">
             <div className="flex justify-center mb-4"><LogoMark /></div>
@@ -791,16 +808,16 @@ function CheckoutContent() {
                 {authMode === 'register' && (
                   <div className="space-y-1.5">
                     <Label className="text-[12px] font-bold uppercase text-primary/70 ml-1">Nome Completo</Label>
-                    <Input value={authForm.nome} onChange={e => setAuthForm({...authForm, nome: e.target.value})} className="h-12 rounded-xl bg-secondary/20 border-none px-4" required />
+                    <Input value={authForm.nome} onChange={e => setAuthForm({...authForm, nome: e.target.value})} className="h-12 rounded-xl bg-white border border-primary/25 px-4 text-[15px] font-medium text-foreground" required />
                   </div>
                 )}
                 <div className="space-y-1.5">
                   <Label className="text-[12px] font-bold uppercase text-primary/70 ml-1">E-mail</Label>
-                  <Input type="email" value={authForm.email} onChange={e => setAuthForm({...authForm, email: e.target.value})} className="h-12 rounded-xl bg-secondary/20 border-none px-4" required />
+                  <Input type="email" value={authForm.email} onChange={e => setAuthForm({...authForm, email: e.target.value})} className="h-12 rounded-xl bg-white border border-primary/25 px-4 text-[15px] font-medium text-foreground" required />
                 </div>
                 <div className="space-y-1.5">
                   <Label className="text-[12px] font-bold uppercase text-primary/70 ml-1">Senha</Label>
-                  <Input type="password" value={authForm.password} onChange={e => setAuthForm({...authForm, password: e.target.value})} className="h-12 rounded-xl bg-secondary/20 border-none px-4" required />
+                  <Input type="password" value={authForm.password} onChange={e => setAuthForm({...authForm, password: e.target.value})} className="h-12 rounded-xl bg-white border border-primary/25 px-4 text-[15px] font-medium text-foreground" required />
                 </div>
                 <Button disabled={authLoading} className="w-full h-12 rounded-full bg-primary text-white font-bold uppercase tracking-widest text-[12px] shadow-lg">
                   {authLoading ? <Loader2 className="animate-spin h-4 w-4" /> : authMode === 'register' ? 'Criar Minha Conta' : 'Entrar na Conta'}
@@ -821,7 +838,7 @@ function CheckoutContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FDFCFD] selection:bg-accent/30 w-full overflow-x-hidden flex flex-col">
+    <div className="min-h-screen bg-secondary/40 selection:bg-accent/30 w-full overflow-x-hidden flex flex-col">
       <header className="bg-white border-b border-primary/5 sticky top-0 z-50 w-full shrink-0">
         <div className="w-full px-4 md:px-6 h-16 md:h-24 flex items-center justify-between gap-4">
           <div className="flex-1 flex items-center">
@@ -833,19 +850,19 @@ function CheckoutContent() {
           <Link href="/" className="flex shrink-0"><LogoMark /></Link>
           
           <div className="flex-1 flex justify-end">
-            <div className="flex items-center gap-1 md:gap-2 text-emerald-600">
+            <div className="flex items-center gap-1 md:gap-2 text-emerald-700">
                 <ShieldCheck className="h-4 w-4 md:h-5 md:w-5" />
-                <span className="text-[12px] md:text-[12px] font-black uppercase tracking-widest hidden xs:inline">Seguro</span>
+                <span className="text-[12px] font-black uppercase tracking-widest">Compra segura</span>
             </div>
           </div>
         </div>
 
-        <div className="bg-secondary/10 py-2 md:py-3 w-full border-t border-primary/5">
-            <div className="max-w-md mx-auto flex items-center justify-between px-6">
+        <div className="bg-secondary/40 py-2 md:py-3 w-full border-t border-primary/10">
+            <div className="max-w-lg mx-auto flex items-center justify-between px-4">
                 {[
                     { id: 'identificacao', label: 'Dados' },
                     { id: 'entrega', label: 'Entrega' },
-                    { id: 'pagamento', label: 'Pague' }
+                    { id: 'pagamento', label: 'Pagamento' }
                 ].map((s, idx) => {
                     const isClickable = idx < currentIndex;
                     return (
@@ -854,17 +871,16 @@ function CheckoutContent() {
                                 onClick={() => isClickable && setCurrentStep(s.id as Step)}
                                 disabled={!isClickable && currentStep !== s.id}
                                 className={cn(
-                                    "flex items-center gap-1.5 md:gap-2 text-[12px] md:text-[12px] font-bold uppercase tracking-widest transition-all focus:outline-none",
+                                    "flex items-center gap-1.5 md:gap-2 text-[11px] md:text-[12px] font-black uppercase tracking-wide transition-all focus:outline-none",
                                     currentStep === s.id ? "text-primary" : (isClickable ? "text-primary/70 hover:text-primary" : "text-primary/70"),
                                     !isClickable && currentStep !== s.id && "cursor-default"
                                 )}
                             >
                                 <span className={cn(
                                     "h-4 w-4 md:h-5 md:w-5 rounded-full flex items-center justify-center text-[12px] md:text-[12px] transition-colors",
-                                    currentStep === s.id ? "bg-primary text-white" : (isClickable ? "bg-primary/20 text-primary" : "bg-primary/5")
+                                    currentStep === s.id ? "bg-primary text-white" : (isClickable ? "bg-emerald-600 text-white" : "bg-primary/10 text-primary/60")
                                 )}>{idx + 1}</span>
-                                <span className="hidden sm:inline">{s.label === 'Pague' ? 'Pagamento' : s.label}</span>
-                                <span className="sm:hidden">{s.label}</span>
+                                <span>{s.label}</span>
                             </button>
                             {idx < 2 && <ChevronRight className="h-3 w-3 text-primary/70" />}
                         </React.Fragment>
@@ -872,27 +888,48 @@ function CheckoutContent() {
                 })}
             </div>
         </div>
+
+        {/* Resumo fixo no mobile: peça, frete, prazo e total sempre visíveis */}
+        <div className="lg:hidden bg-primary text-white px-4 py-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12px] font-bold truncate">
+                {sessionItems[0]?.name}
+                {sessionItems.length > 1 && ` + ${sessionItems.length - 1} ${sessionItems.length > 2 ? 'itens' : 'item'}`}
+              </p>
+              <p className="text-[11px] text-white/85 truncate">
+                {[
+                  sessionItems[0]?.selectedColor && `Cor: ${sessionItems[0].selectedColor}`,
+                  sessionItems[0]?.selectedSize && `Tam: ${sessionItems[0].selectedSize}`,
+                  shippingPrice === null
+                    ? (freeEverywhere ? 'Frete grátis' : 'Frete a calcular')
+                    : shippingPrice === 0 ? 'Frete grátis' : `Frete ${formatPrice(shippingPrice)}`,
+                  findShippingOption(shippingSettings, selectedShippingId)?.days
+                    ? deliveryEstimateText(findShippingOption(shippingSettings, selectedShippingId).days)
+                    : null,
+                ].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-white/70">Total</p>
+              <p className="text-lg font-black leading-none">{formatPrice(totalGeral)}</p>
+            </div>
+          </div>
+        </div>
       </header>
 
-      <div className="w-full border-b border-primary/10">
-        <p className="max-w-6xl mx-auto px-4 py-2 flex items-center justify-center gap-1.5 text-[11px] tracking-wide text-muted-foreground">
-          <Lock className="h-3 w-3 text-primary/70" />
-          <span>Compra segura <span className="hidden sm:inline">· pagamento Mercado Pago · troca em 7 dias</span></span>
-        </p>
-      </div>
-
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 py-8 md:py-16 overflow-x-hidden">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 py-6 md:py-12 overflow-x-hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           
           <div className="lg:col-span-8 space-y-6">
             
             <Card className={cn(
-              "rounded-[1.5rem] md:rounded-[2.5rem] border-none shadow-sm transition-all duration-500 w-full",
-              currentStep === 'identificacao' ? "bg-white px-4 py-6 md:p-10 opacity-100" : "bg-white/40 px-4 py-6 md:p-10 opacity-60 pointer-events-none"
+              "rounded-[1.5rem] md:rounded-[2.5rem] border border-primary/15 shadow-md transition-all duration-500 w-full",
+              currentStep === 'identificacao' ? "bg-white px-4 py-6 md:p-10 opacity-100" : "bg-white px-4 py-6 md:p-10 opacity-70 pointer-events-none"
             )}>
               <div className="flex items-center gap-3 md:gap-4 mb-6 md:mb-8">
-                <User className="h-5 w-5 text-accent" />
-                <h2 className="text-base md:text-lg font-headline font-bold text-primary uppercase tracking-tight">Identificação</h2>
+                <span className="h-9 w-9 rounded-full bg-primary text-white flex items-center justify-center shrink-0"><User className="h-4 w-4" /></span>
+                <h2 className="text-lg md:text-xl font-headline font-bold text-primary uppercase tracking-wide">Identificação</h2>
               </div>
 
               {currentStep === 'identificacao' && user?.isAnonymous && (
@@ -928,64 +965,64 @@ function CheckoutContent() {
               {currentStep === 'identificacao' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5 animate-in fade-in slide-in-from-bottom-2">
                   <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">Nome Completo</Label>
-                    <Input value={identificacao.nome} onChange={e => setIdentificacao({...identificacao, nome: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" required />
+                    <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">Nome Completo</Label>
+                    <Input value={identificacao.nome} onChange={e => setIdentificacao({...identificacao, nome: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" required />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">E-mail</Label>
-                    <Input type="email" value={identificacao.email} onChange={e => setIdentificacao({...identificacao, email: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" required />
+                    <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">E-mail</Label>
+                    <Input type="email" value={identificacao.email} onChange={e => setIdentificacao({...identificacao, email: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" required />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">CPF</Label>
-                    <Input value={identificacao.cpf} onChange={e => setIdentificacao({...identificacao, cpf: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" placeholder="000.000.000-00" required />
+                    <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">CPF</Label>
+                    <Input value={identificacao.cpf} onChange={e => setIdentificacao({...identificacao, cpf: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" placeholder="000.000.000-00" required />
                   </div>
                   <div className="md:col-span-2 space-y-1.5">
-                    <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">Telefone / WhatsApp</Label>
-                    <Input value={identificacao.telefone} onChange={e => setIdentificacao({...identificacao, telefone: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" placeholder="(00) 00000-0000" required />
+                    <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">Telefone / WhatsApp</Label>
+                    <Input value={identificacao.telefone} onChange={e => setIdentificacao({...identificacao, telefone: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" placeholder="(00) 00000-0000" required />
                   </div>
                   <div className="md:col-span-2 pt-2 md:pt-4">
-                    <Button onClick={handleNextStep} className="w-full h-14 rounded-full bg-primary text-white font-bold uppercase whitespace-normal tracking-normal md:tracking-widest text-[12px] shadow-lg">Continuar para Entrega</Button>
+                    <Button onClick={handleNextStep} className="w-full h-14 rounded-full bg-primary text-white font-black uppercase whitespace-normal tracking-normal md:tracking-widest text-[13px] shadow-lg">Continuar para Entrega</Button>
                   </div>
                 </div>
               )}
             </Card>
 
             <Card className={cn(
-              "rounded-[1.5rem] md:rounded-[2.5rem] border-none shadow-sm transition-all duration-500 w-full",
-              currentStep === 'entrega' ? "bg-white px-4 py-6 md:p-10 opacity-100" : "bg-white/40 px-4 py-6 md:p-10 opacity-60 pointer-events-none"
+              "rounded-[1.5rem] md:rounded-[2.5rem] border border-primary/15 shadow-md transition-all duration-500 w-full",
+              currentStep === 'entrega' ? "bg-white px-4 py-6 md:p-10 opacity-100" : "bg-white px-4 py-6 md:p-10 opacity-70 pointer-events-none"
             )}>
               <div className="flex items-center gap-3 md:gap-4 mb-6 md:mb-8">
-                <MapPin className="h-5 w-5 text-accent" />
-                <h2 className="text-base md:text-lg font-headline font-bold text-primary uppercase tracking-tight">Entrega</h2>
+                <span className="h-9 w-9 rounded-full bg-primary text-white flex items-center justify-center shrink-0"><MapPin className="h-4 w-4" /></span>
+                <h2 className="text-lg md:text-xl font-headline font-bold text-primary uppercase tracking-wide">Entrega</h2>
               </div>
 
               {currentStep === 'entrega' && (
                 <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-5">
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">CEP</Label>
-                      <Input value={entrega.cep} onChange={e => handleCepSearch(e.target.value)} maxLength={9} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" />
+                      <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">CEP</Label>
+                      <Input value={entrega.cep} onChange={e => handleCepSearch(e.target.value)} maxLength={9} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" />
                     </div>
                     <div className="md:col-span-2 space-y-1.5">
-                      <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">Endereço</Label>
-                      <Input value={entrega.endereco} onChange={e => setEntrega({...entrega, endereco: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" />
+                      <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">Endereço</Label>
+                      <Input value={entrega.endereco} onChange={e => setEntrega({...entrega, endereco: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">Número</Label>
-                      <Input value={entrega.numero} onChange={e => setEntrega({...entrega, numero: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" />
+                      <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">Número</Label>
+                      <Input value={entrega.numero} onChange={e => setEntrega({...entrega, numero: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">Cidade</Label>
-                      <Input value={entrega.city} onChange={e => setEntrega({...entrega, city: e.target.value})} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" />
+                      <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">Cidade</Label>
+                      <Input value={entrega.city} onChange={e => setEntrega({...entrega, city: e.target.value})} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-[12px] md:text-[12px] font-bold uppercase text-primary/70 ml-1">UF</Label>
-                      <Input value={entrega.state} onChange={e => setEntrega({...entrega, state: e.target.value.toUpperCase()})} maxLength={2} className="h-12 md:h-14 rounded-xl bg-secondary/20 border-none px-4 w-full" />
+                      <Label className="text-[12px] font-black uppercase tracking-wide text-primary ml-1">UF</Label>
+                      <Input value={entrega.state} onChange={e => setEntrega({...entrega, state: e.target.value.toUpperCase()})} maxLength={2} className="h-12 md:h-14 rounded-xl bg-white border border-primary/25 px-4 w-full text-[15px] font-medium text-foreground placeholder:text-primary/40" />
                     </div>
                   </div>
 
                   <div className="space-y-3 pt-2">
-                    <Label className="text-[12px] font-bold uppercase text-accent tracking-widest ml-1">Opção de Envio</Label>
+                    <Label className="text-[12px] font-black uppercase text-primary tracking-widest ml-1">Opção de Envio</Label>
                     <div className="grid gap-3">
                       {shippingSettings?.options?.map((opt: any) => {
                         const finalPrice = calcShippingPrice(shippingSettings, opt, entrega.state, subtotal);
@@ -998,8 +1035,8 @@ function CheckoutContent() {
                             className={cn(
                               "p-4 rounded-xl border transition-all flex items-center justify-between group",
                               isSelected 
-                                ? "border-primary bg-primary/5 shadow-md" 
-                                : "border-primary/10 bg-white hover:bg-secondary/20"
+                                ? "border-2 border-primary bg-primary/5 shadow-md" 
+                                : "border border-primary/25 bg-white hover:border-primary/60"
                             )}
                           >
                             <div className="flex items-center gap-3">
@@ -1010,11 +1047,11 @@ function CheckoutContent() {
                                 <Truck className="h-5 w-5" />
                               </div>
                               <div className="text-left">
-                                <p className={cn("text-xs font-bold", isSelected ? "text-primary" : "text-primary/70")}>{opt.name}</p>
+                                <p className={cn("text-[13px] font-black", isSelected ? "text-primary" : "text-primary/80")}>{opt.name}</p>
                                 <p className="text-[12px] text-muted-foreground italic">{deliveryEstimateText(opt.days)}</p>
                               </div>
                             </div>
-                            <span className={cn("text-xs font-bold", finalPrice === 0 ? "text-emerald-600" : "text-primary")}>
+                            <span className={cn("text-[13px] font-black", finalPrice === 0 ? "text-emerald-700" : "text-primary")}>
                               {finalPrice === null ? 'Informe a UF' : finalPrice === 0 ? 'GRÁTIS' : formatPrice(finalPrice)}
                             </span>
                           </button>
@@ -1030,7 +1067,7 @@ function CheckoutContent() {
 
                   <div className="pt-2 md:pt-4 flex flex-col sm:flex-row gap-3">
                     <Button variant="outline" onClick={() => setCurrentStep('identificacao')} className="h-14 px-8 rounded-full border-primary/10 text-primary uppercase text-[12px] font-bold order-2 sm:order-1 w-full sm:w-auto">Voltar</Button>
-                    <Button onClick={handleNextStep} disabled={isProcessing} className="flex-1 h-14 rounded-full bg-primary text-white font-bold uppercase whitespace-normal tracking-normal md:tracking-widest text-[12px] order-1 sm:order-2 shadow-lg w-full">
+                    <Button onClick={handleNextStep} disabled={isProcessing} className="flex-1 h-14 rounded-full bg-primary text-white font-black uppercase whitespace-normal tracking-normal md:tracking-widest text-[13px] order-1 sm:order-2 shadow-lg w-full">
                       {isProcessing ? <Loader2 className="animate-spin h-4 w-4" /> : 'Confirmar Entrega'}
                     </Button>
                   </div>
@@ -1039,12 +1076,12 @@ function CheckoutContent() {
             </Card>
 
             <Card className={cn(
-              "rounded-[1.5rem] md:rounded-[2.5rem] border-none shadow-sm transition-all duration-500 w-full",
-              currentStep === 'pagamento' ? "bg-white px-4 py-6 md:p-10 opacity-100" : "bg-white/40 px-4 py-6 md:p-10 opacity-60 pointer-events-none"
+              "rounded-[1.5rem] md:rounded-[2.5rem] border border-primary/15 shadow-md transition-all duration-500 w-full",
+              currentStep === 'pagamento' ? "bg-white px-4 py-6 md:p-10 opacity-100" : "bg-white px-4 py-6 md:p-10 opacity-70 pointer-events-none"
             )}>
               <div className="flex items-center gap-3 md:gap-4 mb-6 md:mb-8">
-                <CreditCard className="h-5 w-5 text-accent" />
-                <h2 className="text-base md:text-lg font-headline font-bold text-primary uppercase tracking-tight">Pagamento Seguro</h2>
+                <span className="h-9 w-9 rounded-full bg-primary text-white flex items-center justify-center shrink-0"><CreditCard className="h-4 w-4" /></span>
+                <h2 className="text-lg md:text-xl font-headline font-bold text-primary uppercase tracking-wide">Pagamento Seguro</h2>
               </div>
 
               {sessionItems.length >= 2 && (
@@ -1062,16 +1099,16 @@ function CheckoutContent() {
                   {!pixData && (
                     <>
                       <div className="grid grid-cols-3 gap-2 md:gap-3 px-1 items-stretch">
-                        <button onClick={() => setPaymentMethod('pix')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border transition-all text-[12px] md:text-[12px] font-bold uppercase tracking-widest w-full", paymentMethod === 'pix' ? "border-accent bg-accent/5 text-accent shadow-sm" : "border-primary/10 text-primary/70")}>
+                        <button onClick={() => setPaymentMethod('pix')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'pix' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <QrCode className="h-5 w-5" />
                           <span className="text-center">PIX</span>
-                          <span className="text-[12px] normal-case tracking-normal font-semibold text-emerald-700">Recomendado • aprovação na hora</span>
+                          <span className={cn("text-[12px] normal-case tracking-normal font-bold", paymentMethod === 'pix' ? "text-emerald-300" : "text-emerald-700")}>Recomendado • aprovação na hora</span>
                         </button>
-                        <button onClick={() => setPaymentMethod('cartao')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border transition-all text-[12px] md:text-[12px] font-bold uppercase tracking-widest w-full", paymentMethod === 'cartao' ? "border-primary bg-primary/5 text-primary shadow-sm" : "border-primary/10 text-primary/70")}>
+                        <button onClick={() => setPaymentMethod('cartao')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'cartao' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <CreditCard className="h-5 w-5" />
                           <span className="text-center">Cartão</span>
                         </button>
-                        <button onClick={() => setPaymentMethod('boleto')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border transition-all text-[12px] md:text-[12px] font-bold uppercase tracking-widest w-full", paymentMethod === 'boleto' ? "border-primary bg-primary/5 text-primary shadow-sm" : "border-primary/10 text-primary/70")}>
+                        <button onClick={() => setPaymentMethod('boleto')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'boleto' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <Package className="h-5 w-5" />
                           <span className="text-center">Boleto</span>
                         </button>
@@ -1079,21 +1116,22 @@ function CheckoutContent() {
 
                       {paymentMethod === 'pix' && (
                         <div className="flex flex-col items-center gap-6 py-6 md:py-8">
-                          <div className="h-16 w-16 md:h-20 md:w-20 bg-accent/10 rounded-full flex items-center justify-center">
-                            <QrCode className="h-8 w-8 md:h-10 md:w-10 text-accent" />
+                          <div className="h-16 w-16 md:h-20 md:w-20 bg-primary/10 rounded-full flex items-center justify-center">
+                            <QrCode className="h-8 w-8 md:h-10 md:w-10 text-primary" />
                           </div>
                           <div className="text-center space-y-2 px-4">
-                            <p className="text-sm font-bold text-primary">Pague com PIX</p>
-                            <p className="text-[12px] text-muted-foreground italic leading-relaxed">Ao finalizar, geramos o QR Code e o código copia e cola para você pagar no app do seu banco. A aprovação é na hora e seu pedido entra em produção imediatamente.</p>
+                            <p className="text-lg md:text-xl font-headline font-bold text-primary">Pague {formatPrice(totalGeral)} com Pix</p>
+                            <p className="text-[13px] text-primary/80 leading-relaxed">Ao finalizar, geramos o QR Code e o código copia e cola para você pagar no app do seu banco. A aprovação é na hora e seu pedido entra em produção imediatamente.</p>
                           </div>
-                          <Button onClick={handlePixPayment} disabled={isProcessing} className="h-14 px-12 rounded-full bg-accent text-white font-bold uppercase tracking-widest text-[12px] shadow-lg w-full max-w-xs">
-                            {isProcessing ? <Loader2 className="animate-spin h-4 w-4" /> : 'Gerar QR Code PIX'}
+                          <Button onClick={handlePixPayment} disabled={isProcessing} className="h-14 px-8 rounded-full bg-primary text-white font-black uppercase tracking-wide text-[13px] shadow-lg w-full max-w-sm hover:bg-primary/90">
+                            {isProcessing ? <Loader2 className="animate-spin h-4 w-4" /> : `Pagar ${formatPrice(totalGeral)} no Pix`}
                           </Button>
+                          {trustSeals}
                         </div>
                       )}
 
                       {paymentMethod === 'cartao' && (
-                        <div className="rounded-2xl border border-primary/10 bg-secondary/10 p-4 space-y-2">
+                        <div className="rounded-2xl border border-primary/20 bg-white p-4 space-y-2">
                           <p className="text-[12px] font-bold uppercase tracking-widest text-primary">Parcelamento no cartão</p>
                           <p className="text-[13px] text-primary/80">
                             Parcele em até <strong>10x de {formatPrice(totalGeral / 10)}</strong> no cartão de crédito.
@@ -1101,7 +1139,7 @@ function CheckoutContent() {
                           </p>
                           <div className="flex flex-wrap gap-1.5">
                             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
-                              <span key={n} className="px-2 py-1 rounded-md border border-primary/10 bg-white text-[11px] font-semibold text-primary/80">
+                              <span key={n} className="px-2 py-1 rounded-md border border-primary/25 bg-white text-[11px] font-bold text-primary">
                                 {n}x {formatPrice(totalGeral / n)}
                               </span>
                             ))}
@@ -1111,6 +1149,9 @@ function CheckoutContent() {
 
                       {(paymentMethod === 'cartao' || paymentMethod === 'boleto') && (
                         <div className="min-h-[400px] w-full">
+                          <p className="text-lg md:text-xl font-headline font-bold text-primary text-center pb-4">
+                            Pagar {formatPrice(totalGeral)} no {paymentMethod === 'cartao' ? 'cartão' : 'boleto'}
+                          </p>
                           {!isBrickReady && (
                             <div className="flex flex-col items-center justify-center py-20 space-y-4">
                               <Loader2 className="h-8 w-8 animate-spin text-accent/40" />
@@ -1142,6 +1183,7 @@ function CheckoutContent() {
                             onSubmit={handlePaymentSubmit}
                             onReady={() => setIsBrickReady(true)}
                           />
+                          <div className="pt-4">{trustSeals}</div>
                         </div>
                       )}
                     </>
@@ -1208,10 +1250,10 @@ function CheckoutContent() {
           </div>
 
           <aside className="lg:col-span-4 space-y-4 md:space-y-6 lg:sticky lg:top-24 w-full">
-            <Card className="rounded-[1.5rem] md:rounded-[2.5rem] border-none bg-white shadow-premium p-6 md:p-8 space-y-6">
-               <div className="flex items-center gap-3 text-accent border-b border-primary/5 pb-4">
-                  <Package className="h-4 w-4" />
-                  <h3 className="text-[12px] font-bold uppercase tracking-[0.4em]">Sua Escolha</h3>
+            <Card className="rounded-[1.5rem] md:rounded-[2.5rem] border border-primary/15 bg-white shadow-md p-6 md:p-8 space-y-6">
+               <div className="flex items-center gap-3 text-primary border-b border-primary/10 pb-4">
+                  <Package className="h-5 w-5" />
+                  <h3 className="text-[13px] font-black uppercase tracking-[0.25em]">Resumo do pedido</h3>
                </div>
                <div className="space-y-4 max-h-[400px] overflow-y-auto no-scrollbar pr-1">
                   {sessionItems.map((item: any, i: number) => {
@@ -1306,7 +1348,7 @@ function CheckoutContent() {
                </div>
 
                <div className="space-y-2.5 pt-4 border-t border-primary/5 w-full">
-                  <div className="flex justify-between text-[12px] text-primary/70 uppercase font-bold tracking-tight"><span>Subtotal</span><span>{formatPrice(subtotal)}</span></div>
+                  <div className="flex justify-between text-[13px] text-primary/80 uppercase font-bold tracking-tight"><span>Subtotal</span><span className="font-black text-primary">{formatPrice(subtotal)}</span></div>
                   
                   {appliedCoupon && (
                     <div className="flex justify-between text-[12px] text-emerald-600 uppercase font-black tracking-tight animate-in slide-in-from-top-2">
@@ -1315,15 +1357,15 @@ function CheckoutContent() {
                     </div>
                   )}
 
-                  <div className="flex justify-between text-[12px] text-primary/70 uppercase font-bold tracking-tight"><span>Envio Especial</span><span className={freeEverywhere || shippingPrice === 0 ? 'text-emerald-700' : ''}>{shippingPrice === null ? (freeEverywhere ? 'Grátis para todo o Brasil' : 'A calcular') : shippingPrice === 0 ? 'Grátis' : formatPrice(shippingPrice)}</span></div>
+                  <div className="flex justify-between text-[13px] text-primary/80 uppercase font-bold tracking-tight"><span>Envio</span><span className={freeEverywhere || shippingPrice === 0 ? 'text-emerald-700' : ''}>{shippingPrice === null ? (freeEverywhere ? 'Grátis para todo o Brasil' : 'A calcular') : shippingPrice === 0 ? 'Grátis' : formatPrice(shippingPrice)}</span></div>
                   {findShippingOption(shippingSettings, selectedShippingId)?.days && (
                     <p className="text-[12px] text-primary/70">Entrega estimada: {deliveryEstimateText(findShippingOption(shippingSettings, selectedShippingId).days)}</p>
                   )}
                   
                   <div className="flex justify-between items-end pt-4">
-                    <span className="text-xs font-black uppercase text-primary tracking-tighter shrink-0">Total</span>
+                    <span className="text-sm font-black uppercase text-primary tracking-wide shrink-0">Total</span>
                     <div className="text-right min-w-0">
-                       <span className="text-2xl md:text-3xl font-headline font-bold text-primary leading-none block truncate">{formatPrice(totalGeral)}</span>
+                       <span className="text-3xl md:text-4xl font-headline font-bold text-primary leading-none block truncate">{formatPrice(totalGeral)}</span>
                        <span className="text-[12px] text-primary/80 font-semibold block mt-1">ou 10x de {formatPrice(totalGeral / 10)} no cartão</span>
                     </div>
                   </div>
@@ -1337,8 +1379,8 @@ function CheckoutContent() {
               </a>
             )}
 
-            <div className="p-5 md:p-6 bg-white rounded-[1.5rem] md:rounded-[2rem] space-y-4 border border-primary/10">
-               <h4 className="text-[12px] font-bold uppercase tracking-widest text-primary">Compra 100% segura</h4>
+            <div className="p-5 md:p-6 bg-white rounded-[1.5rem] md:rounded-[2rem] space-y-4 border border-primary/15 shadow-sm">
+               <h4 className="text-[13px] font-black uppercase tracking-widest text-primary">Compra 100% segura</h4>
                <ul className="space-y-3 text-[13px] text-primary/80">
                   <li className="flex gap-3"><Lock className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Dados protegidos</strong> por criptografia SSL de ponta a ponta.</span></li>
                   <li className="flex gap-3"><BadgeCheck className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" /><span><strong>Pagamento pelo Mercado Pago</strong>: Pix, cartão em até 10x ou boleto.</span></li>
@@ -1347,7 +1389,7 @@ function CheckoutContent() {
                </ul>
                <div className="flex flex-wrap gap-2 pt-3 border-t border-primary/5">
                   {['PIX', 'VISA', 'MASTERCARD', 'ELO', 'BOLETO'].map(m => (
-                    <span key={m} className="px-2.5 py-1 rounded-md border border-primary/10 bg-secondary/10 text-[11px] font-black tracking-wider text-primary/70">{m}</span>
+                    <span key={m} className="px-2.5 py-1 rounded-md border border-primary/25 bg-white text-[11px] font-black tracking-wider text-primary">{m}</span>
                   ))}
                </div>
             </div>
@@ -1356,10 +1398,24 @@ function CheckoutContent() {
         </div>
       </main>
 
-      <footer className="py-12 border-t border-primary/5 bg-white/40 w-full shrink-0">
-        <div className="container mx-auto px-6 text-center space-y-4">
-           <div className="flex justify-center mb-6 opacity-30"><LogoMark className="max-w-none" /></div>
-           <p className="text-[12px] text-primary/70 uppercase tracking-[0.4em]">© {new Date().getFullYear()} Toda Bela • Checkout Protegido</p>
+      <footer className="py-10 border-t border-primary/10 bg-white w-full shrink-0">
+        <div className="container mx-auto px-6 text-center space-y-3">
+           <div className="flex justify-center mb-4"><LogoMark className="max-w-none" /></div>
+           {(storeSettings?.legalName || storeSettings?.cnpj) && (
+             <p className="text-[12px] font-semibold text-primary/80">
+               {[storeSettings?.legalName, storeSettings?.cnpj && `CNPJ: ${storeSettings.cnpj}`].filter(Boolean).join(' • ')}
+             </p>
+           )}
+           {supportPhone && (
+             <p className="text-[12px] text-primary/80">
+               Precisa de ajuda?{' '}
+               <a href={`https://wa.me/${supportPhone.startsWith('55') ? supportPhone : '55' + supportPhone}`} target="_blank" rel="noopener noreferrer" className="font-bold text-primary underline underline-offset-4">
+                 WhatsApp {storeSettings.whatsapp}
+               </a>
+             </p>
+           )}
+           <p className="text-[12px] font-black uppercase tracking-[0.25em] text-primary">Checkout protegido • Pagamento pelo Mercado Pago</p>
+           <p className="text-[12px] text-primary/60 uppercase tracking-[0.25em]">© {new Date().getFullYear()} Toda Bela</p>
         </div>
       </footer>
     </div>
