@@ -97,6 +97,65 @@ export function calcOrderTotal(subtotal: number, discount: number, shipping: num
   return Math.max(0, roundMoney(subtotal - discount + shipping));
 }
 
+export const formatBRL = (value: number) =>
+  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+
+// CEP informado na página do produto, reaproveitado no checkout.
+export const CEP_STORAGE_KEY = 'toda_bela_cep';
+
+// Texto da regra de frete grátis exatamente como o checkout aplica (0 = sem frete
+// grátis na região). Usado na barra do topo e na página do produto para a mensagem
+// nunca contradizer o valor cobrado no carrinho.
+export function freeShippingRule(settings: any): string {
+  const opts: any[] = settings?.options || [];
+  // Frete grátis via preço 0 em todas as opções e regiões, sem depender de limite.
+  if (opts.length > 0 && opts.every(o => toNumber(o.priceSoutheastSouth) === 0 && toNumber(o.priceOtherRegions) === 0)) {
+    return 'Frete grátis para todo o Brasil.';
+  }
+  const se = toNumber(settings?.freeShippingThreshold);
+  const others = toNumber(settings?.freeShippingThresholdOthers);
+  if (!se && !others) return 'Frete calculado pelo seu CEP, sem frete grátis no momento.';
+  if (se && others && se === others) return `Frete grátis em compras a partir de ${formatBRL(se)} para todo o Brasil.`;
+  const parts = [];
+  if (se) parts.push(`${formatBRL(se)} no Sul e Sudeste`);
+  if (others) parts.push(`${formatBRL(others)} nas demais regiões`);
+  return `Frete grátis a partir de ${parts.join(' e ')}.`;
+}
+
+// Soma dias úteis (sáb/dom não contam; feriados ignorados).
+export function addBusinessDays(from: Date, days: number): Date {
+  const d = new Date(from);
+  while (days > 0) {
+    d.setDate(d.getDate() + 1);
+    if (d.getDay() !== 0 && d.getDay() !== 6) days--;
+  }
+  return d;
+}
+
+// "3-5 dias úteis" -> [3, 5]; "até 10 dias" -> [10, 10]
+export function parseDays(text: string | undefined): [number, number] | null {
+  const nums = (text || '').match(/\d+/g)?.map(Number);
+  if (!nums?.length) return null;
+  return [Math.min(...nums), Math.max(...nums)];
+}
+
+export const fmtDate = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+
+// Prazo de uma opção de envio com unidade e datas estimadas, igual na página do
+// produto, no carrinho e no checkout. Usa a mesma regra de cálculo existente
+// (dias úteis a partir de hoje); só a exibição fica clara.
+export function deliveryEstimateText(days: string | undefined): string {
+  const range = parseDays(days);
+  if (!range) return days || '';
+  const [min, max] = range;
+  const from = fmtDate(addBusinessDays(new Date(), min));
+  const to = fmtDate(addBusinessDays(new Date(), max));
+  const label = min === max ? `${min} dias úteis` : `${min} a ${max} dias úteis`;
+  return min === max
+    ? `${label} · chega até ${to}`
+    : `${label} · chega entre ${from} e ${to}`;
+}
+
 // Número do pedido aleatório (antes era o fim do horário, fácil de adivinhar).
 export function generateOrderId(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

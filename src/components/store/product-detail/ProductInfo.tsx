@@ -35,6 +35,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
   const db = useFirestore();
 
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
+  const [sizeError, setSizeError] = useState(false);
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const botoesRef = useRef<HTMLDivElement>(null);
   const [botoesVisiveis, setBotoesVisiveis] = useState(true);
@@ -61,6 +62,18 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
     }
     return [];
   }, [product]);
+
+  // Pré-seleciona a cor da foto principal: a cliente já vê a cor que está na foto
+  // e não trava no "SELECIONE". Ela pode trocar tocando em outra cor.
+  useEffect(() => {
+    if (!colorVariations.length) return;
+    const mainImage = getItemImageUrl(product.image);
+    const idx = Math.max(0, colorVariations.findIndex((v: any) => getItemImageUrl(v.image) === mainImage));
+    setSelectedColorIndex(idx);
+    setSelectedColor(colorVariations[idx].color || `Opção ${idx + 1}`);
+    onColorSelect?.(colorVariations[idx]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id]);
 
   useEffect(() => {
     trackEvent('ViewContent', {
@@ -118,10 +131,12 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
 
   const validateSelection = () => {
     if (product.sizes?.length && !selectedSize) {
-      toast({ title: "Escolha o tamanho", description: "Selecione um tamanho antes de prosseguir.", variant: "destructive" });
-      goToOptions();
+      // Erro bem visível junto aos tamanhos e aos botões, não só um aviso no canto.
+      setSizeError(true);
+      document.getElementById('tamanhos')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
+    setSizeError(false);
 
     if (isMixingColors) {
       if (distributedCount !== quantity) {
@@ -183,11 +198,9 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
 
   const handleAddToCartClick = () => {
     if (!validateSelection()) return;
-    performAddToCart(false);
-    toast({
-      title: "Item adicionado!",
-      description: "A peça foi reservada no seu carrinho.",
-    });
+    // Abre a gaveta do carrinho: a cliente vê a peça adicionada e o botão de
+    // finalizar, sem precisar caçar o ícone do carrinho no topo.
+    performAddToCart(true);
   };
 
   const updateColorCount = (idx: number, delta: number) => {
@@ -310,22 +323,29 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
         </div>
       )}
 
-      <div className="space-y-6">
+      <div id="tamanhos" className="space-y-6">
         <div className="flex items-center justify-between gap-4">
           <p className="text-xs font-bold text-gray-700 uppercase tracking-widest">Tamanho</p>
           <SizeGuide description={product.description} sizes={product.sizes} />
         </div>
+        {sizeError && (
+          <p role="alert" className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+            Escolha um tamanho para continuar.
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div className="flex flex-wrap gap-3">
             {product.sizes?.map((size: string) => (
               <button
                 key={size}
-                onClick={() => setSelectedSize(size)}
+                onClick={() => { setSelectedSize(size); setSizeError(false); }}
                 className={cn(
                   "min-w-[54px] md:min-w-[60px] h-11 md:h-12 px-4 flex items-center justify-center text-xs md:text-[13px] font-bold transition-all border min-h-[44px]",
                   selectedSize === size
                     ? "border-primary bg-primary text-white shadow-xl"
-                    : "border-gray-300 text-gray-700 hover:border-primary/60"
+                    : sizeError
+                      ? "border-red-400 text-gray-700 ring-2 ring-red-100"
+                      : "border-gray-300 text-gray-700 hover:border-primary/60"
                 )}
               >
                 {sizeLabel(size)}
@@ -352,6 +372,11 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
       </div>
 
       <div ref={botoesRef} className="space-y-4 pt-4">
+        {sizeError && (
+          <p role="alert" className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+            Falta escolher o tamanho da peça, logo acima.
+          </p>
+        )}
         <button
           onClick={handleBuyNowClick}
           className="w-full h-14 md:h-16 text-xs md:text-[14px] font-bold uppercase tracking-[0.3em] bg-primary text-primary-foreground hover:bg-accent hover:text-accent-foreground transition-all duration-500 rounded-none shadow-2xl min-h-[54px]"

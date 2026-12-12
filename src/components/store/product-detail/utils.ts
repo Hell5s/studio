@@ -41,21 +41,5 @@ export function promoEnd(product: any): Date | null {
   return d && d.getTime() > Date.now() ? d : null;
 }
 
-// Soma dias úteis (sáb/dom não contam; feriados ignorados).
-export function addBusinessDays(from: Date, days: number): Date {
-  const d = new Date(from);
-  while (days > 0) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 0 && d.getDay() !== 6) days--;
-  }
-  return d;
-}
-
-// "3-5 dias úteis" -> [3, 5]; "até 10 dias" -> [10, 10]
-export function parseDays(text: string | undefined): [number, number] | null {
-  const nums = (text || '').match(/\d+/g)?.map(Number);
-  if (!nums?.length) return null;
-  return [Math.min(...nums), Math.max(...nums)];
-}
-
-export const fmtDate = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+// Prazo de entrega: implementação única em @/lib/pricing (produto, carrinho e checkout).
+export { addBusinessDays, parseDays, fmtDate } from '@/lib/pricing';

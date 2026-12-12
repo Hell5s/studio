@@ -36,7 +36,7 @@ import { GoogleAuthProvider, signInWithPopup, signInAnonymously, createUserWithE
 import Link from 'next/link';
 import { LogoMark } from '@/components/store/LogoMark';
 import { cn, getItemImageUrl } from '@/lib/utils';
-import { calcOrderTotal, calcShippingPrice, findShippingOption, generateOrderId, isValidUf, toNumber } from '@/lib/pricing';
+import { calcOrderTotal, calcShippingPrice, CEP_STORAGE_KEY, deliveryEstimateText, findShippingOption, generateOrderId, isValidUf, toNumber } from '@/lib/pricing';
 import { trackEvent } from '@/lib/metaPixel';
 import { PRIVATE_PRODUCT_FIELDS } from '@/lib/product-private';
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
@@ -48,7 +48,7 @@ function CheckoutContent() {
   const router = useRouter();
   const { toast } = useToast();
   const db = useFirestore();
-  const { user } = useUser();
+  const { user, isUserLoading } = useUser();
   const auth = useAuth();
   
   const [currentStep, setCurrentStep] = useState<Step>('identificacao');
@@ -65,6 +65,10 @@ function CheckoutContent() {
   const [appliedCoupon, setAppliedCoupon] = useState<any>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState('');
+  const [showCoupon, setShowCoupon] = useState(false);
+  // Só mostra a tela de acesso se a entrada automática como visitante falhar.
+  const [guestFailed, setGuestFailed] = useState(false);
+  const guestTriedRef = useRef(false);
 
   const shippingSettingsRef = useMemoFirebase(() => doc(db, 'settings', 'shipping'), [db]);
   const { data: shippingSettings } = useDoc(shippingSettingsRef);
@@ -239,6 +243,29 @@ function CheckoutContent() {
     return () => clearTimeout(timer);
   }, []);
 
+  // Entrada direta como visitante: sem tela de login bloqueando o checkout.
+  // Quem já tem conta entra pelo link discreto na identificação.
+  useEffect(() => {
+    if (isUserLoading || user || guestTriedRef.current) return;
+    guestTriedRef.current = true;
+    signInAnonymously(auth).catch((e) => {
+      console.error("Guest Checkout Error:", e);
+      setGuestFailed(true);
+    });
+  }, [isUserLoading, user, auth]);
+
+  // CEP calculado na página do produto já vem preenchido, com endereço buscado.
+  const cepRestoredRef = useRef(false);
+  useEffect(() => {
+    if (cepRestoredRef.current) return;
+    cepRestoredRef.current = true;
+    try {
+      const savedCep = localStorage.getItem(CEP_STORAGE_KEY);
+      if (savedCep) handleCepSearch(savedCep);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Preencher dados automático
   useEffect(() => {
     if (user?.email) {
@@ -259,6 +286,7 @@ function CheckoutContent() {
         const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
         const data = await res.json();
         if (!data.erro) {
+          try { localStorage.setItem(CEP_STORAGE_KEY, cep); } catch {}
           setEntrega(prev => ({
             ...prev,
             endereco: data.logradouro,
@@ -374,6 +402,8 @@ function CheckoutContent() {
     }
   };
 
+  // CPF já informado na identificação vai pré-preenchido (editável) no documento
+  // do titular do cartão, para a cliente não digitar o CPF duas vezes.
   const paymentInitialization = useMemo(() => {
     const cleanCpf = identificacao.cpf.replace(/\D/g, '');
     const names = identificacao.nome.trim().split(' ');
@@ -678,6 +708,17 @@ function CheckoutContent() {
     );
   }
 
+  // Aguardando a sessão (logada ou visitante automática) sem mostrar login.
+  if (!user && !guestFailed) {
+    return (
+      <div className="h-screen flex flex-col items-center justify-center bg-white space-y-6">
+        <Loader2 className="h-12 w-12 animate-spin text-accent" />
+        <p className="text-[12px] font-bold uppercase tracking-[0.4em] text-primary/70 animate-pulse text-center px-6">Preparando seu checkout...</p>
+      </div>
+    );
+  }
+
+  // Fallback: só aparece se a entrada como visitante falhar.
   if (!user) {
     return (
       <div className="min-h-screen bg-[#FDFCFD] flex flex-col items-center justify-center px-4 py-12 w-full overflow-x-hidden">
@@ -854,6 +895,36 @@ function CheckoutContent() {
                 <h2 className="text-base md:text-lg font-headline font-bold text-primary uppercase tracking-tight">Identificação</h2>
               </div>
 
+              {currentStep === 'identificacao' && user?.isAnonymous && (
+                <div className="mb-6">
+                  {!authMode ? (
+                    <p className="text-[13px] text-primary/70">
+                      Comprando sem cadastro.{' '}
+                      <button onClick={() => setAuthMode('login')} className="font-bold text-primary underline underline-offset-4 hover:text-accent">
+                        Já tem conta? Entrar
+                      </button>
+                    </p>
+                  ) : (
+                    <form onSubmit={handleEmailAuth} className="space-y-3 rounded-2xl border border-primary/10 bg-secondary/10 p-4">
+                      <p className="text-[12px] font-bold uppercase tracking-widest text-primary">Entrar na sua conta</p>
+                      <Input type="email" placeholder="E-mail" value={authForm.email} onChange={e => setAuthForm({...authForm, email: e.target.value})} className="h-12 rounded-xl bg-white border-none px-4" required />
+                      <Input type="password" placeholder="Senha" value={authForm.password} onChange={e => setAuthForm({...authForm, password: e.target.value})} className="h-12 rounded-xl bg-white border-none px-4" required />
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button disabled={authLoading} className="h-11 px-6 rounded-full bg-primary text-white font-bold uppercase tracking-widest text-[12px]">
+                          {authLoading ? <Loader2 className="animate-spin h-4 w-4" /> : 'Entrar'}
+                        </Button>
+                        <button type="button" onClick={handleGoogleAuth} disabled={authLoading} className="h-11 px-5 rounded-full border border-primary/15 bg-white text-[12px] font-bold uppercase tracking-widest text-primary">
+                          Continuar com Google
+                        </button>
+                        <button type="button" onClick={() => setAuthMode(null)} className="text-[12px] font-bold uppercase text-primary/70 hover:text-primary">
+                          Continuar sem conta
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+
               {currentStep === 'identificacao' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5 animate-in fade-in slide-in-from-bottom-2">
                   <div className="md:col-span-2 space-y-1.5">
@@ -940,7 +1011,7 @@ function CheckoutContent() {
                               </div>
                               <div className="text-left">
                                 <p className={cn("text-xs font-bold", isSelected ? "text-primary" : "text-primary/70")}>{opt.name}</p>
-                                <p className="text-[12px] text-muted-foreground italic">{opt.days}</p>
+                                <p className="text-[12px] text-muted-foreground italic">{deliveryEstimateText(opt.days)}</p>
                               </div>
                             </div>
                             <span className={cn("text-xs font-bold", finalPrice === 0 ? "text-emerald-600" : "text-primary")}>
@@ -1013,11 +1084,28 @@ function CheckoutContent() {
                           </div>
                           <div className="text-center space-y-2 px-4">
                             <p className="text-sm font-bold text-primary">Pague com PIX</p>
-                            <p className="text-[12px] text-muted-foreground italic leading-relaxed">Clique abaixo para gerar o QR Code. O pagamento é confirmado em segundos e seu pedido entra em produção imediatamente.</p>
+                            <p className="text-[12px] text-muted-foreground italic leading-relaxed">Ao finalizar, geramos o QR Code e o código copia e cola para você pagar no app do seu banco. A aprovação é na hora e seu pedido entra em produção imediatamente.</p>
                           </div>
                           <Button onClick={handlePixPayment} disabled={isProcessing} className="h-14 px-12 rounded-full bg-accent text-white font-bold uppercase tracking-widest text-[12px] shadow-lg w-full max-w-xs">
                             {isProcessing ? <Loader2 className="animate-spin h-4 w-4" /> : 'Gerar QR Code PIX'}
                           </Button>
+                        </div>
+                      )}
+
+                      {paymentMethod === 'cartao' && (
+                        <div className="rounded-2xl border border-primary/10 bg-secondary/10 p-4 space-y-2">
+                          <p className="text-[12px] font-bold uppercase tracking-widest text-primary">Parcelamento no cartão</p>
+                          <p className="text-[13px] text-primary/80">
+                            Parcele em até <strong>10x de {formatPrice(totalGeral / 10)}</strong> no cartão de crédito.
+                            As opções de parcelas aparecem no formulário abaixo ao preencher os dados do cartão.
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
+                              <span key={n} className="px-2 py-1 rounded-md border border-primary/10 bg-white text-[11px] font-semibold text-primary/80">
+                                {n}x {formatPrice(totalGeral / n)}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       )}
 
@@ -1033,6 +1121,7 @@ function CheckoutContent() {
                             initialization={paymentInitialization}
                             customization={{
                               paymentMethods: {
+                                maxInstallments: 10,
                                 creditCard: paymentMethod === 'cartao' ? 'all' : undefined,
                                 debitCard: paymentMethod === 'cartao' ? 'all' : undefined,
                                 ticket: paymentMethod === 'boleto' ? (['bolbradesco'] as any) : undefined,
@@ -1140,6 +1229,11 @@ function CheckoutContent() {
                          </div>
                          <div className="flex-1 min-w-0">
                             <p className="text-[12px] font-bold text-primary uppercase truncate pr-4">{item.name}</p>
+                            {(item.selectedColor || item.selectedSize) && (
+                              <p className="text-[12px] text-primary/80 font-semibold truncate">
+                                {[item.selectedColor && `Cor: ${item.selectedColor}`, item.selectedSize && `Tam: ${item.selectedSize}`].filter(Boolean).join(' · ')}
+                              </p>
+                            )}
                             <p className="text-[12px] text-muted-foreground italic truncate">{item.quantity}un • {formatPrice(item.price)}</p>
                          </div>
                          <div className="flex flex-col items-end gap-1 shrink-0">
@@ -1160,11 +1254,17 @@ function CheckoutContent() {
 
                {/* Seção de Cupom */}
                <div className="pt-4 border-t border-primary/5 space-y-3">
+                  {!appliedCoupon && !showCoupon ? (
+                    <button onClick={() => setShowCoupon(true)} className="flex items-center gap-2 text-[12px] font-bold uppercase tracking-widest text-primary/70 hover:text-primary underline underline-offset-4">
+                      <Tag className="h-3 w-3" /> Tem um cupom?
+                    </button>
+                  ) : (
+                  <>
                   <div className="flex items-center gap-2 text-accent">
                      <Tag className="h-3 w-3" />
                      <span className="text-[12px] font-bold uppercase tracking-widest">Cupom de Desconto</span>
                   </div>
-                  
+
                   {appliedCoupon ? (
                     <div className="flex items-center justify-between bg-emerald-50 p-3 rounded-xl border border-emerald-100 animate-in zoom-in-95">
                        <div className="flex items-center gap-2">
@@ -1201,6 +1301,8 @@ function CheckoutContent() {
                       )}
                     </div>
                   )}
+                  </>
+                  )}
                </div>
 
                <div className="space-y-2.5 pt-4 border-t border-primary/5 w-full">
@@ -1214,6 +1316,9 @@ function CheckoutContent() {
                   )}
 
                   <div className="flex justify-between text-[12px] text-primary/70 uppercase font-bold tracking-tight"><span>Envio Especial</span><span className={freeEverywhere || shippingPrice === 0 ? 'text-emerald-700' : ''}>{shippingPrice === null ? (freeEverywhere ? 'Grátis para todo o Brasil' : 'A calcular') : shippingPrice === 0 ? 'Grátis' : formatPrice(shippingPrice)}</span></div>
+                  {findShippingOption(shippingSettings, selectedShippingId)?.days && (
+                    <p className="text-[12px] text-primary/70">Entrega estimada: {deliveryEstimateText(findShippingOption(shippingSettings, selectedShippingId).days)}</p>
+                  )}
                   
                   <div className="flex justify-between items-end pt-4">
                     <span className="text-xs font-black uppercase text-primary tracking-tighter shrink-0">Total</span>

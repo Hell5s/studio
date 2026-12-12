@@ -9,6 +9,7 @@ import { collection, query, doc } from 'firebase/firestore';
 import { LogoMark } from './LogoMark';
 import { LoginDialog } from '../auth/LoginDialog';
 import { cn } from '@/lib/utils';
+import { freeShippingRule } from '@/lib/pricing';
 
 interface NavbarProps {
   onOpenLogin: () => void;
@@ -40,6 +41,12 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
 
   const settingsRef = useMemoFirebase(() => doc(db, 'settings', 'store'), [db]);
   const { data: settings } = useDoc(settingsRef);
+
+  // Texto da barra derivado da regra de frete que o checkout realmente aplica,
+  // para nunca anunciar uma condição diferente da cobrada no carrinho.
+  const shippingRef = useMemoFirebase(() => doc(db, 'settings', 'shipping'), [db]);
+  const { data: shippingSettings } = useDoc(shippingRef);
+  const shippingBarText = shippingSettings ? freeShippingRule(shippingSettings) : '';
 
   const adminDocRef = useMemoFirebase(() => {
     return user ? doc(db, 'roles_admin', user.uid) : null;
@@ -105,7 +112,7 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
           style={{ backgroundColor: settings?.shippingBgColor || "#6E3C47" }}
         >
           <p className="text-[7px] md:text-[10px] font-medium tracking-[0.2em] md:tracking-[0.5em] uppercase px-4 text-center whitespace-nowrap text-white">
-            {settings?.shippingMessage || 'Frete Grátis • Sul e Sudeste acima de R$ 249'}
+            {shippingBarText}
           </p>
         </div>
 
