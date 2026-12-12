@@ -65,25 +65,15 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
 
   const soldOut = isSoldOut(product);
 
-  // Pré-seleciona a cor da foto principal: a cliente já vê a cor que está na foto
-  // e não trava no "SELECIONE". Se ela estiver esgotada, cai para a primeira
-  // cor disponível. Ela pode trocar tocando em outra cor.
+  // Nenhuma cor vem pré-selecionada ao abrir o produto (estado "SELECIONE"):
+  // a cliente escolhe a cor. O reset por produto também limpa a escolha ao
+  // navegar de uma peça para outra sem recarregar a página.
   useEffect(() => {
-    if (!colorVariations.length) return;
-    const mainImage = getItemImageUrl(product.image);
-    const mainIdx = Math.max(0, colorVariations.findIndex((v: any) => getItemImageUrl(v.image) === mainImage));
-    const idx = !isColorSoldOut(product, colorVariations[mainIdx])
-      ? mainIdx
-      : colorVariations.findIndex((v: any) => !isColorSoldOut(product, v));
-    if (idx === -1) {
-      setSelectedColorIndex(null);
-      setSelectedColor(null);
-      onColorSelect?.(colorVariations[mainIdx]);
-      return;
-    }
-    setSelectedColorIndex(idx);
-    setSelectedColor(colorVariations[idx].color || `Opção ${idx + 1}`);
-    onColorSelect?.(colorVariations[idx]);
+    setSelectedColorIndex(null);
+    setSelectedColor(null);
+    setIsMixingColors(false);
+    setColorCounts({});
+    onColorSelect?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product.id]);
 
