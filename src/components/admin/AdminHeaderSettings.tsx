@@ -62,7 +62,7 @@ export function AdminHeaderSettings() {
     brandName: 'Toda Bela',
     brandSubtitle: 'Moda Feminina',
     headerLogoUrl: '',
-    shippingMessage: 'Frete Grátis • Sul e Sudeste acima de R$ 249',
+    shippingMessage: 'Frete grátis para todo o Brasil',
     shippingBgColor: '#6E3C47',
     showShippingBar: true,
     visibleIcons: {
@@ -302,7 +302,11 @@ export function AdminHeaderSettings() {
         <div className="grid md:grid-cols-2 gap-8">
           <div className="space-y-1.5">
             <Label className="text-[9px] uppercase font-bold text-muted-foreground ml-1">Mensagem da Barra</Label>
-            <Input value={formData.shippingMessage} onChange={e => setFormData({...formData, shippingMessage: e.target.value})} className="h-12 bg-secondary/10 border-none rounded-xl" />
+            <p className="text-xs text-muted-foreground leading-relaxed pt-2">
+              O texto da barra é gerado automaticamente a partir da regra de frete configurada em Frete
+              (ex.: “Frete grátis para todo o Brasil”), para nunca anunciar uma condição diferente da
+              aplicada no carrinho. Para mudar a mensagem, ajuste os preços/limites de frete grátis.
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label className="text-[9px] uppercase font-bold text-muted-foreground ml-1">Cor de Fundo (Barra)</Label>

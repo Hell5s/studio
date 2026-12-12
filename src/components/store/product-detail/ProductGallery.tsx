@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { cn, getItemImageUrl } from '@/lib/utils';
 import { Heart, Camera } from 'lucide-react';
 import cloudinaryLoader from '@/lib/cloudinaryLoader';
+import { SoldOutBadge } from '../SoldOutBadge';
 
 interface ProductGalleryProps {
   images: any[];
@@ -16,14 +17,16 @@ interface ProductGalleryProps {
   productId: string;
   activeVariation?: any;
   video?: string; // URL de vídeo curto (mp4), opcional
+  soldOut?: boolean;
 }
 
 const isValidSrc = (url: any) => typeof url === 'string' && url.length > 0 && (url.startsWith('http') || url.startsWith('/'));
 
 // Memoizado: trocar de slide (setCurrent) não re-renderiza as <Image>.
-const MobileSlide = memo(function MobileSlide({ url, idx, name, failed, onError }: {
+const MobileSlide = memo(function MobileSlide({ url, idx, name, failed, onError, soldOut }: {
   url: string; idx: number; name: string; failed: boolean;
   onError: (i: number) => void;
+  soldOut?: boolean;
 }) {
   return (
     <div className="shrink-0 basis-full w-full snap-center snap-always">
@@ -39,7 +42,7 @@ const MobileSlide = memo(function MobileSlide({ url, idx, name, failed, onError 
             src={url}
             alt={`${name} - Imagem ${idx + 1}`}
             fill
-            className="object-cover"
+            className={cn("object-cover", soldOut && "grayscale opacity-60")}
             priority={idx < 2}
             fetchPriority={idx === 0 ? 'high' : 'auto'}
             loading={idx < 2 ? 'eager' : 'lazy'}
@@ -53,7 +56,7 @@ const MobileSlide = memo(function MobileSlide({ url, idx, name, failed, onError 
   );
 });
 
-export function ProductGallery({ images, name, productId, activeVariation, video }: ProductGalleryProps) {
+export function ProductGallery({ images, name, productId, activeVariation, video, soldOut }: ProductGalleryProps) {
   const { user } = useUser();
   const db = useFirestore();
   const { toast } = useToast();
@@ -186,7 +189,7 @@ export function ProductGallery({ images, name, productId, activeVariation, video
         src={url}
         alt={`${name} - Imagem ${idx + 1}`}
         fill
-        className="object-cover"
+        className={cn("object-cover", soldOut && "grayscale opacity-60")}
         priority={isPriority}
         loading={isPriority || eager ? 'eager' : 'lazy'}
         decoding="async"
@@ -232,6 +235,7 @@ export function ProductGallery({ images, name, productId, activeVariation, video
                   name={name}
                   failed={!!errorImages[idx]}
                   onError={handleImageError}
+                  soldOut={soldOut}
                 />
               ))}
               {hasVideo && (
@@ -260,6 +264,8 @@ export function ProductGallery({ images, name, productId, activeVariation, video
           </div>
         )}
       </div>
+
+      {soldOut && <SoldOutBadge className="w-28 text-base md:w-36 md:text-xl" />}
 
       <button
         onClick={handleToggleFavorite}

@@ -1,28 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Truck, Loader2 } from 'lucide-react';
 import { doc } from 'firebase/firestore';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
-import { calcShippingPrice, freeShippingThreshold, isValidUf, toNumber } from '@/lib/pricing';
-import { addBusinessDays, fmtDate, formatBRL, parseDays } from './utils';
-
-// Regra de frete grátis exatamente como o checkout aplica (0 = sem frete grátis na região).
-export function freeShippingRule(settings: any): string {
-  const opts: any[] = settings?.options || [];
-  // Frete grátis via preço 0 em todas as opções e regiões, sem depender de limite.
-  if (opts.length > 0 && opts.every(o => toNumber(o.priceSoutheastSouth) === 0 && toNumber(o.priceOtherRegions) === 0)) {
-    return 'Frete grátis para todo o Brasil.';
-  }
-  const se = toNumber(settings?.freeShippingThreshold);
-  const others = toNumber(settings?.freeShippingThresholdOthers);
-  if (!se && !others) return 'Frete calculado pelo seu CEP, sem frete grátis no momento.';
-  if (se && others && se === others) return `Frete grátis em compras a partir de ${formatBRL(se)} para todo o Brasil.`;
-  const parts = [];
-  if (se) parts.push(`${formatBRL(se)} no Sul e Sudeste`);
-  if (others) parts.push(`${formatBRL(others)} nas demais regiões`);
-  return `Frete grátis a partir de ${parts.join(' e ')}.`;
-}
+import { calcShippingPrice, CEP_STORAGE_KEY, deliveryEstimateText, freeShippingRule, freeShippingThreshold, isValidUf } from '@/lib/pricing';
+import { formatBRL } from './utils';
 
 export function ShippingCalculator({ subtotal }: { subtotal: number }) {
   const db = useFirestore();
@@ -43,13 +26,28 @@ export function ShippingCalculator({ subtotal }: { subtotal: number }) {
     try {
       const data = await (await fetch(`https://viacep.com.br/ws/${digits}/json/`)).json();
       if (data.erro || !isValidUf(data.uf)) setError('CEP não encontrado. Confira os números.');
-      else { setUf(data.uf); setCity(`${data.localidade}/${data.uf}`); }
+      else {
+        setUf(data.uf); setCity(`${data.localidade}/${data.uf}`);
+        try { localStorage.setItem(CEP_STORAGE_KEY, digits); } catch {}
+      }
     } catch {
       setError('Não foi possível consultar o CEP agora. Tente de novo.');
     } finally {
       setLoading(false);
     }
   };
+
+  // Pré-preenche com o CEP já informado antes (nesta ou em outra visita ao produto).
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    try {
+      const saved = localStorage.getItem(CEP_STORAGE_KEY);
+      if (saved) onCep(saved);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const options: any[] = settings?.options || [];
   const threshold = uf ? freeShippingThreshold(settings, uf) : 0;
@@ -77,15 +75,12 @@ export function ShippingCalculator({ subtotal }: { subtotal: number }) {
           <li className="text-xs text-gray-600">Entrega para {city}</li>
           {options.map((opt, i) => {
             const price = calcShippingPrice(settings, opt, uf, subtotal);
-            const range = parseDays(opt.days);
             return (
               <li key={opt.id || i} className="flex items-start justify-between gap-3 text-sm">
                 <span>
                   <b className="text-primary">{opt.name}</b>
                   <span className="block text-xs text-gray-600">
-                    {range
-                      ? `${opt.days} · chega entre ${fmtDate(addBusinessDays(new Date(), range[0]))} e ${fmtDate(addBusinessDays(new Date(), range[1]))}`
-                      : opt.days}
+                    {deliveryEstimateText(opt.days)}
                   </span>
                 </span>
                 <b className={price === 0 ? 'text-emerald-700' : 'text-primary'}>{price === 0 ? 'Grátis' : formatBRL(price ?? 0)}</b>

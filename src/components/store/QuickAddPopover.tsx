@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { cn, getItemImageUrl } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import Image from 'next/image';
+import { isSoldOut, isColorSoldOut, isSizeSoldOut } from './product-detail/utils';
 
 interface QuickAddPopoverProps {
   product: any;
@@ -37,14 +38,15 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
     return [];
   }, [product]);
 
+  const soldOut = isSoldOut(product);
   const hasSizes = product.sizes && Array.isArray(product.sizes) && product.sizes.length > 0;
   const hasColors = colorVariations.length > 0;
 
   const isSelectionComplete = useMemo(() => {
-    const sizeOk = !hasSizes || selectedSize;
-    const colorOk = !hasColors || selectedColorIndex !== null;
-    return sizeOk && colorOk;
-  }, [hasSizes, hasColors, selectedSize, selectedColorIndex]);
+    const sizeOk = !hasSizes || (selectedSize && !isSizeSoldOut(product, selectedSize));
+    const colorOk = !hasColors || (selectedColorIndex !== null && !isColorSoldOut(product, colorVariations[selectedColorIndex]));
+    return !soldOut && sizeOk && colorOk;
+  }, [hasSizes, hasColors, selectedSize, selectedColorIndex, soldOut, product, colorVariations]);
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -111,9 +113,13 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
                   const swatchImg = getItemImageUrl(v.image || product.image);
                   const displayName = v.color || `Opção ${idx + 1}`;
                   const isSelected = selectedColorIndex === idx;
+                  const colorSoldOut = isColorSoldOut(product, v);
                   return (
                     <button
                       key={idx}
+                      disabled={colorSoldOut}
+                      aria-disabled={colorSoldOut}
+                      title={colorSoldOut ? `${displayName} esgotada` : displayName}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -122,7 +128,7 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
                       }}
                       className={cn(
                         "relative h-12 w-10 overflow-hidden border-2 transition-all bg-secondary/10 rounded-md",
-                        isSelected ? "border-primary scale-105" : "border-transparent opacity-60 hover:opacity-100"
+                        colorSoldOut ? "border-transparent opacity-40 grayscale cursor-not-allowed" : isSelected ? "border-primary scale-105" : "border-transparent opacity-60 hover:opacity-100"
                       )}
                     >
                       {swatchImg ? (
@@ -136,6 +142,7 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
                       ) : (
                         <div className="w-full h-full flex items-center justify-center"><Camera className="h-3 w-3 text-primary/10" /></div>
                       )}
+                      {colorSoldOut && <span aria-hidden="true" className="absolute left-1/2 top-1/2 h-[2px] w-[140%] -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-red-600/80" />}
                     </button>
                   );
                 })}
@@ -148,9 +155,14 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
             <div className="space-y-3">
               <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Tamanho</p>
               <div className="flex flex-wrap gap-2">
-                {product.sizes.map((size: string) => (
+                {product.sizes.map((size: string) => {
+                  const sizeSoldOut = isSizeSoldOut(product, size);
+                  return (
                   <button
                     key={size}
+                    disabled={sizeSoldOut}
+                    aria-disabled={sizeSoldOut}
+                    title={sizeSoldOut ? `Tamanho ${size} esgotado` : undefined}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -158,14 +170,17 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
                     }}
                     className={cn(
                       "h-9 min-w-[42px] px-2 flex items-center justify-center text-[11px] font-bold transition-all border rounded-md uppercase",
-                      selectedSize === size
-                        ? "border-primary bg-primary text-white"
-                        : "border-gray-200 text-gray-400 hover:border-primary/40"
+                      sizeSoldOut
+                        ? "border-gray-200 bg-gray-50 text-gray-300 line-through cursor-not-allowed"
+                        : selectedSize === size
+                          ? "border-primary bg-primary text-white"
+                          : "border-gray-200 text-gray-400 hover:border-primary/40"
                     )}
                   >
                     {size}
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -176,7 +191,7 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
             disabled={!isSelectionComplete}
             className="w-full h-11 bg-primary text-white font-bold uppercase tracking-widest text-[10px] rounded-full shadow-lg hover:bg-accent transition-all duration-300"
           >
-            ADICIONAR
+            {soldOut ? 'ESGOTADO' : 'ADICIONAR'}
           </Button>
         </div>
       </PopoverContent>

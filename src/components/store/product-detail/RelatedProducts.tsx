@@ -22,7 +22,7 @@ export function RelatedProducts({ products, onAddToCart }: RelatedProductsProps)
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 md:gap-12">
-        {products.map((product) => (
+        {products.filter((p: any) => p.published !== false).map((product) => (
           <ProductCard 
             key={product.id} 
             {...product} 

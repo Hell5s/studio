@@ -49,7 +49,7 @@ export default function VitrinePage() {
     if (!rawProducts || !section?.productIds) return [];
     return section.productIds
       .map(pId => rawProducts.find(p => p.id === pId))
-      .filter(Boolean);
+      .filter((p: any) => p && p.published !== false);
   }, [rawProducts, section?.productIds]);
 
   const isLoading = isLoadingSection || isLoadingProducts;

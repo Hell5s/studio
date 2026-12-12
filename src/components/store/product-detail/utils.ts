@@ -23,6 +23,41 @@ export function sizeLabel(size: string): string {
   return SIZE_ALIASES[key] ?? String(size).trim();
 }
 
+// ---- Esgotado (estilo Shopee) ----
+// Campos novos, retrocompatíveis: `variations[].soldOut` marca a cor esgotada e
+// `soldOutSizes` lista os tamanhos esgotados. Produto sem esses campos = tudo
+// disponível. Totalmente esgotado é derivado: stock <= 0, ou todas as cores
+// esgotadas, ou todos os tamanhos esgotados.
+const normKey = (v: any) => String(v ?? '').trim().toLowerCase();
+
+export function productVariations(product: any): any[] {
+  if (Array.isArray(product?.variations) && product.variations.length > 0) return product.variations;
+  if (Array.isArray(product?.colors)) return product.colors.map((c: string) => ({ color: c, image: product.image }));
+  return [];
+}
+
+export function isColorSoldOut(product: any, colorOrVariation: any): boolean {
+  if (colorOrVariation && typeof colorOrVariation === 'object') return colorOrVariation.soldOut === true;
+  const variation = (Array.isArray(product?.variations) ? product.variations : [])
+    .find((v: any) => normKey(v?.color) === normKey(colorOrVariation));
+  return variation?.soldOut === true;
+}
+
+export function isSizeSoldOut(product: any, size: any): boolean {
+  if (!Array.isArray(product?.soldOutSizes)) return false;
+  return product.soldOutSizes.some((s: any) => normKey(s) === normKey(size));
+}
+
+export function isSoldOut(product: any): boolean {
+  if (!product) return false;
+  if (product.stock !== undefined && product.stock !== null && product.stock !== '' && toNumber(product.stock) <= 0) return true;
+  const variations = productVariations(product);
+  if (variations.length > 0 && variations.every((v: any) => v?.soldOut === true)) return true;
+  const sizes = Array.isArray(product.sizes) ? product.sizes.filter(Boolean) : [];
+  if (sizes.length > 0 && sizes.every((s: any) => isSizeSoldOut(product, s))) return true;
+  return false;
+}
+
 export function lowStockCount(product: any): number | null {
   if (product?.stock === undefined || product?.stock === null || product?.stock === '') return null;
   const stock = toNumber(product.stock);
@@ -41,21 +76,5 @@ export function promoEnd(product: any): Date | null {
   return d && d.getTime() > Date.now() ? d : null;
 }
 
-// Soma dias úteis (sáb/dom não contam; feriados ignorados).
-export function addBusinessDays(from: Date, days: number): Date {
-  const d = new Date(from);
-  while (days > 0) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 0 && d.getDay() !== 6) days--;
-  }
-  return d;
-}
-
-// "3-5 dias úteis" -> [3, 5]; "até 10 dias" -> [10, 10]
-export function parseDays(text: string | undefined): [number, number] | null {
-  const nums = (text || '').match(/\d+/g)?.map(Number);
-  if (!nums?.length) return null;
-  return [Math.min(...nums), Math.max(...nums)];
-}
-
-export const fmtDate = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+// Prazo de entrega: implementação única em @/lib/pricing (produto, carrinho e checkout).
+export { addBusinessDays, parseDays, fmtDate } from '@/lib/pricing';

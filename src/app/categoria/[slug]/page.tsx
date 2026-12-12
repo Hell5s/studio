@@ -92,7 +92,7 @@ export default function CategoryPage() {
   const products = useMemo(() => {
     if (!rawProducts) return [];
     // Ordenação padrão por data de criação (recentes primeiro) no cliente para evitar erros de índice com or(...)
-    return [...rawProducts].sort((a, b) => {
+    return rawProducts.filter(p => p.published !== false).sort((a, b) => {
       const dateA = a.createdAt?.toMillis?.() || (typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() : 0);
       const dateB = b.createdAt?.toMillis?.() || (typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() : 0);
       return dateB - dateA;

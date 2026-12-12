@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useAuth, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
-import { toNumber } from '@/lib/pricing';
+import { deliveryEstimateText, toNumber } from '@/lib/pricing';
 import { GoogleAuthProvider, signInWithPopup, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { trackEvent } from '@/lib/metaPixel';
 import { Button } from '@/components/ui/button';
@@ -47,6 +47,7 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
   const [coupon, setCoupon] = useState<any>(null);
   const [couponError, setCouponError] = useState('');
   const [couponLoading, setCouponLoading] = useState(false);
+  const [showCoupon, setShowCoupon] = useState(false);
 
   // Frete grátis em todo o Brasil: nenhuma opção cobra valor em nenhuma região.
   const opts: any[] = shippingSettings?.options || [];
@@ -114,10 +115,13 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
     });
     sessionStorage.setItem('ic_tracked', '1');
 
+    // Direto para o checkout, sem tela de login no caminho: quem não tem conta
+    // entra como visitante (sessão anônima). Login continua disponível pelo
+    // link discreto "Já tem conta? Entrar" no rodapé do carrinho.
     if (user) {
       goToCheckout();
     } else {
-      setView('auth');
+      handleGuest();
     }
   };
 
@@ -216,7 +220,7 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
               </button>
             )}
             <SheetTitle className="text-xs font-bold text-primary uppercase tracking-[0.3em]">
-              {view === 'cart' ? 'MINHA SELEÇÃO' : 'ACESSO EXCLUSIVO'}
+              {view === 'cart' ? 'MINHA SELEÇÃO' : 'ENTRAR NA CONTA'}
             </SheetTitle>
           </div>
         </div>
@@ -380,10 +384,15 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
                 <span className="text-xs font-black text-emerald-800 uppercase">Cupom {coupon.code}</span>
                 <button onClick={() => setCoupon(null)} aria-label="Remover cupom" className="text-xs font-bold uppercase text-primary/70 hover:text-primary min-h-10 px-2">Remover</button>
               </div>
+            ) : !showCoupon ? (
+              <button onClick={() => setShowCoupon(true)} className="text-xs font-bold uppercase tracking-widest text-primary/70 hover:text-primary underline underline-offset-4">
+                Tem um cupom?
+              </button>
             ) : (
               <div className="space-y-1">
                 <div className="flex gap-2">
                   <Input
+                    autoFocus
                     value={couponInput}
                     onChange={e => setCouponInput(e.target.value.toUpperCase())}
                     onKeyDown={e => e.key === 'Enter' && applyCoupon()}
@@ -406,6 +415,9 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
                 <span className="flex items-center gap-1.5"><Truck className="h-4 w-4" />Frete</span>
                 <span className={freeEverywhere ? 'text-emerald-700 font-bold' : ''}>{freeEverywhere ? 'GRÁTIS para todo o Brasil' : 'Calculado no checkout'}</span>
               </div>
+              {opts[0]?.days && (
+                <p className="text-xs text-primary/70">Entrega estimada: {deliveryEstimateText(opts[0].days)}</p>
+              )}
             </div>
 
             <div className="flex justify-between items-end">
@@ -418,11 +430,20 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
 
             <button
               onClick={handleFinalize}
-              className="w-full h-16 bg-primary text-white text-[12px] font-bold uppercase tracking-[0.3em] hover:bg-accent transition-all duration-700 flex items-center justify-center gap-4 shadow-2xl"
+              disabled={loading}
+              className="w-full h-16 bg-primary text-white text-[12px] font-bold uppercase tracking-[0.3em] hover:bg-accent transition-all duration-700 flex items-center justify-center gap-4 shadow-2xl disabled:opacity-60"
             >
-              FINALIZAR COMPRA
-              <ArrowRight className="h-4 w-4" />
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <>FINALIZAR COMPRA<ArrowRight className="h-4 w-4" /></>}
             </button>
+
+            {!user && (
+              <p className="text-xs text-center text-primary/70">
+                Sem cadastro, finalize em menos de 1 minuto.{' '}
+                <button onClick={() => setView('auth')} className="font-bold text-primary underline underline-offset-4 hover:text-accent">
+                  Já tem conta? Entrar
+                </button>
+              </p>
+            )}
 
             <div className="flex items-center justify-center gap-4 text-xs text-primary/70">
               <span className="flex items-center gap-1"><Lock className="h-3.5 w-3.5" />Compra segura</span>

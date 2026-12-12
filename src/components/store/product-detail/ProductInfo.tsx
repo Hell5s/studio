@@ -19,7 +19,7 @@ import { ProductDescription } from './ProductDescription';
 import { SizeGuide } from './SizeGuide';
 import { ProductHeading } from './ProductHeading';
 import { ShippingCalculator } from './ShippingCalculator';
-import { formatBRL, sizeLabel } from './utils';
+import { formatBRL, sizeLabel, isSoldOut, isColorSoldOut, isSizeSoldOut } from './utils';
 import { trackEvent } from '@/lib/metaPixel';
 
 interface ProductInfoProps {
@@ -35,6 +35,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
   const db = useFirestore();
 
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
+  const [sizeError, setSizeError] = useState(false);
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const botoesRef = useRef<HTMLDivElement>(null);
   const [botoesVisiveis, setBotoesVisiveis] = useState(true);
@@ -62,6 +63,30 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
     return [];
   }, [product]);
 
+  const soldOut = isSoldOut(product);
+
+  // Pré-seleciona a cor da foto principal: a cliente já vê a cor que está na foto
+  // e não trava no "SELECIONE". Se ela estiver esgotada, cai para a primeira
+  // cor disponível. Ela pode trocar tocando em outra cor.
+  useEffect(() => {
+    if (!colorVariations.length) return;
+    const mainImage = getItemImageUrl(product.image);
+    const mainIdx = Math.max(0, colorVariations.findIndex((v: any) => getItemImageUrl(v.image) === mainImage));
+    const idx = !isColorSoldOut(product, colorVariations[mainIdx])
+      ? mainIdx
+      : colorVariations.findIndex((v: any) => !isColorSoldOut(product, v));
+    if (idx === -1) {
+      setSelectedColorIndex(null);
+      setSelectedColor(null);
+      onColorSelect?.(colorVariations[mainIdx]);
+      return;
+    }
+    setSelectedColorIndex(idx);
+    setSelectedColor(colorVariations[idx].color || `Opção ${idx + 1}`);
+    onColorSelect?.(colorVariations[idx]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product.id]);
+
   useEffect(() => {
     trackEvent('ViewContent', {
       content_ids: [product.id], contents: [{ id: String(product.id), quantity: 1, item_price: Number(product.price) || 0 }],
@@ -84,7 +109,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
     const totalDistributed = Object.values(colorCounts).reduce((acc, c) => acc + c, 0);
     
     if (totalDistributed !== quantity) {
-      if (selectedColorIndex !== null && totalDistributed === 0) {
+      if (selectedColorIndex !== null && !isColorSoldOut(product, colorVariations[selectedColorIndex]) && totalDistributed === 0) {
         // Initial assignment to selected color
         setColorCounts({ [selectedColorIndex]: quantity });
       } else if (quantity < totalDistributed) {
@@ -109,19 +134,30 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
   }, [quantity, isMixingColors, selectedColorIndex]);
 
   const distributedCount = useMemo(() => {
-    return Object.values(colorCounts).reduce((acc, c) => acc + c, 0);
-  }, [colorCounts]);
+    // Cores esgotadas não contam na distribuição do mix.
+    return Object.entries(colorCounts).reduce(
+      (acc, [idx, c]) => acc + (isColorSoldOut(product, colorVariations[Number(idx)]) ? 0 : c), 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [colorCounts, product.id]);
 
   const remainingToDistribute = quantity - distributedCount;
 
   const goToOptions = () => document.getElementById('opcoes')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   const validateSelection = () => {
-    if (product.sizes?.length && !selectedSize) {
-      toast({ title: "Escolha o tamanho", description: "Selecione um tamanho antes de prosseguir.", variant: "destructive" });
-      goToOptions();
+    if (soldOut) return false;
+    if (selectedSize && isSizeSoldOut(product, selectedSize)) {
+      setSizeError(true);
+      document.getElementById('tamanhos')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
+    if (product.sizes?.length && !selectedSize) {
+      // Erro bem visível junto aos tamanhos e aos botões, não só um aviso no canto.
+      setSizeError(true);
+      document.getElementById('tamanhos')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return false;
+    }
+    setSizeError(false);
 
     if (isMixingColors) {
       if (distributedCount !== quantity) {
@@ -133,7 +169,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
         return false;
       }
     } else {
-      if (colorVariations.length > 0 && selectedColorIndex === null) {
+      if (colorVariations.length > 0 && (selectedColorIndex === null || isColorSoldOut(product, colorVariations[selectedColorIndex]))) {
         toast({ title: "Escolha a cor", description: "Selecione uma cor antes de prosseguir.", variant: "destructive" });
         goToOptions();
         return false;
@@ -144,7 +180,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
 
   const performAddToCart = (openCart: boolean) => {
     if (isMixingColors) {
-      const activeColorIndices = Object.keys(colorCounts).map(Number).filter(idx => colorCounts[idx] > 0);
+      const activeColorIndices = Object.keys(colorCounts).map(Number).filter(idx => colorCounts[idx] > 0 && !isColorSoldOut(product, colorVariations[idx]));
       
       activeColorIndices.forEach((idx, i) => {
         const variant = colorVariations[idx];
@@ -183,14 +219,13 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
 
   const handleAddToCartClick = () => {
     if (!validateSelection()) return;
-    performAddToCart(false);
-    toast({
-      title: "Item adicionado!",
-      description: "A peça foi reservada no seu carrinho.",
-    });
+    // Abre a gaveta do carrinho: a cliente vê a peça adicionada e o botão de
+    // finalizar, sem precisar caçar o ícone do carrinho no topo.
+    performAddToCart(true);
   };
 
   const updateColorCount = (idx: number, delta: number) => {
+    if (delta > 0 && isColorSoldOut(product, colorVariations[idx])) return;
     const current = colorCounts[idx] || 0;
     const newVal = current + delta;
     
@@ -214,7 +249,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
                 {isMixingColors ? 'MIX DE CORES' : (selectedColor || 'SELECIONE')}
               </span>
             </p>
-            {quantity >= 2 && colorVariations.length >= 2 && (
+            {quantity >= 2 && colorVariations.filter((v: any) => !isColorSoldOut(product, v)).length >= 2 && (
               <label className="flex items-center gap-2 cursor-pointer group">
                 <Checkbox 
                   checked={isMixingColors} 
@@ -239,19 +274,23 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
               const displayName = v.color || `Opção ${idx + 1}`;
               const isSelected = selectedColorIndex === idx;
               const mixCount = colorCounts[idx] || 0;
+              const colorSoldOut = isColorSoldOut(product, v);
 
               return (
                 <div key={idx} className="flex flex-col items-center gap-3">
                   <button
+                    disabled={colorSoldOut}
+                    aria-disabled={colorSoldOut}
+                    title={colorSoldOut ? `${displayName} esgotada` : displayName}
                     onClick={() => {
-                      if (isMixingColors) return;
+                      if (isMixingColors || colorSoldOut) return;
                       setSelectedColor(displayName);
                       setSelectedColorIndex(idx);
                       onColorSelect?.(v);
                     }}
                     className={cn(
                       "group flex flex-col items-center gap-3 transition-all min-h-[44px] relative",
-                      isMixingColors ? "cursor-default" : (isSelected ? "opacity-100" : "opacity-60 hover:opacity-100")
+                      colorSoldOut ? "cursor-not-allowed opacity-50" : isMixingColors ? "cursor-default" : (isSelected ? "opacity-100" : "opacity-60 hover:opacity-100")
                     )}
                   >
                     <div className={cn(
@@ -264,7 +303,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
                           src={imgUrl} 
                           alt={displayName} 
                           fill 
-                          className="object-cover" 
+                          className={cn("object-cover", colorSoldOut && "grayscale")} 
                           quality={90}
                           sizes="100px"
                         />
@@ -274,6 +313,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
                         </div>
                       )}
                       
+                      {colorSoldOut && <span aria-hidden="true" className="absolute left-1/2 top-1/2 z-10 h-[2px] w-[140%] -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-red-600/80" />}
                       {isMixingColors && mixCount > 0 && (
                         <div className="absolute inset-0 bg-primary/20 flex items-center justify-center">
                            <div className="bg-accent text-primary font-black text-xs h-7 w-7 rounded-full flex items-center justify-center shadow-lg border-2 border-white">
@@ -284,7 +324,7 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
                     </div>
                     <span className={cn(
                       "text-xs font-bold uppercase tracking-widest",
-                      (!isMixingColors && isSelected) || (isMixingColors && mixCount > 0) ? "text-primary" : "text-muted-foreground"
+                      colorSoldOut ? "text-muted-foreground line-through" : (!isMixingColors && isSelected) || (isMixingColors && mixCount > 0) ? "text-primary" : "text-muted-foreground"
                     )}>
                       {displayName}
                     </span>
@@ -299,7 +339,8 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
                       <span className="text-xs font-bold w-4 text-center">{mixCount}</span>
                       <button 
                         onClick={() => updateColorCount(idx, 1)}
-                        className="h-6 w-6 rounded-full flex items-center justify-center hover:bg-secondary transition-colors text-xs"
+                        disabled={colorSoldOut}
+                        className="h-6 w-6 rounded-full flex items-center justify-center hover:bg-secondary transition-colors text-xs disabled:opacity-30 disabled:cursor-not-allowed"
                       >+</button>
                     </div>
                   )}
@@ -310,27 +351,42 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
         </div>
       )}
 
-      <div className="space-y-6">
+      <div id="tamanhos" className="space-y-6">
         <div className="flex items-center justify-between gap-4">
           <p className="text-xs font-bold text-gray-700 uppercase tracking-widest">Tamanho</p>
           <SizeGuide description={product.description} sizes={product.sizes} />
         </div>
+        {sizeError && (
+          <p role="alert" className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+            Escolha um tamanho para continuar.
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div className="flex flex-wrap gap-3">
-            {product.sizes?.map((size: string) => (
+            {product.sizes?.map((size: string) => {
+              const sizeSoldOut = isSizeSoldOut(product, size);
+              return (
               <button
                 key={size}
-                onClick={() => setSelectedSize(size)}
+                disabled={sizeSoldOut}
+                aria-disabled={sizeSoldOut}
+                title={sizeSoldOut ? `Tamanho ${sizeLabel(size)} esgotado` : undefined}
+                onClick={() => { if (sizeSoldOut) return; setSelectedSize(size); setSizeError(false); }}
                 className={cn(
                   "min-w-[54px] md:min-w-[60px] h-11 md:h-12 px-4 flex items-center justify-center text-xs md:text-[13px] font-bold transition-all border min-h-[44px]",
-                  selectedSize === size
-                    ? "border-primary bg-primary text-white shadow-xl"
-                    : "border-gray-300 text-gray-700 hover:border-primary/60"
+                  sizeSoldOut
+                    ? "border-gray-200 bg-gray-50 text-gray-300 line-through cursor-not-allowed"
+                    : selectedSize === size
+                      ? "border-primary bg-primary text-white shadow-xl"
+                      : sizeError
+                        ? "border-red-400 text-gray-700 ring-2 ring-red-100"
+                        : "border-gray-300 text-gray-700 hover:border-primary/60"
                 )}
               >
                 {sizeLabel(size)}
               </button>
-            ))}
+              );
+            })}
           </div>
 
           <div className="flex items-center border border-gray-200 bg-white shrink-0 shadow-sm">
@@ -352,19 +408,38 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
       </div>
 
       <div ref={botoesRef} className="space-y-4 pt-4">
+        {sizeError && (
+          <p role="alert" className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+            Falta escolher o tamanho da peça, logo acima.
+          </p>
+        )}
         <button
           onClick={handleBuyNowClick}
-          className="w-full h-14 md:h-16 text-xs md:text-[14px] font-bold uppercase tracking-[0.3em] bg-primary text-primary-foreground hover:bg-accent hover:text-accent-foreground transition-all duration-500 rounded-none shadow-2xl min-h-[54px]"
+          disabled={soldOut}
+          aria-disabled={soldOut}
+          className={cn(
+            "w-full h-14 md:h-16 text-xs md:text-[14px] font-bold uppercase tracking-[0.3em] transition-all duration-500 rounded-none shadow-2xl min-h-[54px]",
+            soldOut
+              ? "bg-gray-300 text-gray-500 cursor-not-allowed shadow-none"
+              : "bg-primary text-primary-foreground hover:bg-accent hover:text-accent-foreground"
+          )}
         >
-          COMPRAR AGORA
+          {soldOut ? 'ESGOTADO' : 'COMPRAR AGORA'}
         </button>
         
         <button
           onClick={handleAddToCartClick}
-          className="w-full h-12 md:h-14 flex items-center justify-center text-xs md:text-xs font-bold uppercase tracking-[0.2em] border border-primary text-primary hover:bg-primary hover:text-white transition-all duration-500 rounded-none gap-3 min-h-[44px]"
+          disabled={soldOut}
+          aria-disabled={soldOut}
+          className={cn(
+            "w-full h-12 md:h-14 flex items-center justify-center text-xs md:text-xs font-bold uppercase tracking-[0.2em] border transition-all duration-500 rounded-none gap-3 min-h-[44px]",
+            soldOut
+              ? "border-gray-300 text-gray-400 cursor-not-allowed"
+              : "border-primary text-primary hover:bg-primary hover:text-white"
+          )}
         >
           <ShoppingBag className="h-4 w-4" />
-          ADICIONAR AO MEU CARRINHO
+          {soldOut ? 'ESGOTADO' : 'ADICIONAR AO MEU CARRINHO'}
         </button>
       </div>
 
@@ -376,11 +451,11 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
           <p className="text-lg font-bold leading-tight text-primary">{formatBRL((Number(product.price) || 0) * quantity)}</p>
           <p className="truncate text-xs text-gray-700">{quantity > 1 ? `${quantity} peças` : 'à vista'}</p>
         </div>
-        <button onClick={handleAddToCartClick} aria-label="Adicionar à sacola" className="h-12 w-12 shrink-0 border border-primary text-primary flex items-center justify-center">
+        <button onClick={handleAddToCartClick} disabled={soldOut} aria-label={soldOut ? 'Produto esgotado' : 'Adicionar à sacola'} className={cn("h-12 w-12 shrink-0 border flex items-center justify-center", soldOut ? "border-gray-300 text-gray-400 cursor-not-allowed" : "border-primary text-primary")}>
           <ShoppingBag className="h-5 w-5" />
         </button>
-        <button onClick={handleBuyNowClick} className="h-12 flex-1 bg-primary text-primary-foreground text-sm font-bold uppercase tracking-widest">
-          Comprar
+        <button onClick={handleBuyNowClick} disabled={soldOut} className={cn("h-12 flex-1 text-sm font-bold uppercase tracking-widest", soldOut ? "bg-gray-300 text-gray-500 cursor-not-allowed" : "bg-primary text-primary-foreground")}>
+          {soldOut ? 'Esgotado' : 'Comprar'}
         </button>
       </div>
 
