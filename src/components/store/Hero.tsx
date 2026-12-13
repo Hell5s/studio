@@ -292,7 +292,7 @@ export function Hero({ onShopNow }: { onShopNow?: () => void }) {
              Toda <span className="italic font-light text-accent">Bela</span>
            </h1>
            <p className="text-xs tracking-[0.5em] text-white/70 uppercase font-bold">
-             MODA FEMININA
+             MODA PLUS SIZE
            </p>
         </div>
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-20">

@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return {
     title: `${page.title} | Toda Bela`,
-    description: page.subtitle || `Página institucional ${page.title} da Toda Bela - Moda Feminina.`,
+    description: page.subtitle || `Página institucional ${page.title} da Toda Bela - Moda Plus Size.`,
   };
 }
 
