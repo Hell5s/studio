@@ -204,7 +204,7 @@ Para comprar, você pode precisar informar dados pessoais e de entrega. Você se
 Aceitamos os meios de pagamento exibidos no checkout (Pix e cartão de crédito, com parcelamento nas condições informadas). Os pagamentos são processados pelo Mercado Pago, e o pedido é confirmado após a aprovação. A {{storeName}} não armazena os dados completos do seu cartão. Pedidos com pagamento não aprovado ou não realizado no prazo podem ser cancelados automaticamente.
 
 ## 5. Entrega
-Os prazos e os valores de frete são informados antes da finalização da compra e podem variar conforme a região. O prazo de entrega começa a contar a partir da aprovação do pagamento. É responsabilidade do cliente informar corretamente o endereço e estar disponível para receber a encomenda.
+O prazo de entrega é de 5 a 12 dias úteis, contados a partir da aprovação do pagamento, e pode variar conforme a região. Os valores de frete são informados antes da finalização da compra. É responsabilidade do cliente informar corretamente o endereço e estar disponível para receber a encomenda.
 
 ## 6. Trocas, devoluções e reembolsos
 Seguem as regras das páginas Trocas e Devoluções e Política de Reembolso, em conformidade com o Código de Defesa do Consumidor.
