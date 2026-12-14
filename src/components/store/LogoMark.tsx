@@ -73,7 +73,7 @@ export function LogoMark({ className }: LogoMarkProps) {
         <h1 className="font-headline text-base md:text-3xl font-bold tracking-tight text-primary leading-[0.8] transition-colors duration-700 group-hover:text-black truncate">
           {brandName.split(' ')[0]} <span className="italic font-light text-accent">{brandName.split(' ').slice(1).join(' ')}</span>
         </h1>
-        <p className="text-[6px] md:text-[9px] uppercase tracking-[0.22em] md:tracking-[0.4em] text-accent font-bold whitespace-nowrap mt-1 transition-all duration-500 group-hover:tracking-[0.45em]">
+        <p className="text-[6px] md:text-[9px] uppercase tracking-[0.22em] md:tracking-[0.4em] text-accent font-bold whitespace-nowrap -mt-0.5 md:-mt-1 transition-all duration-500 group-hover:tracking-[0.45em]">
           {brandSubtitle}
         </p>
       </div>
