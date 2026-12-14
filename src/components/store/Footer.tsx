@@ -62,7 +62,7 @@ export function Footer() {
   const accentColor = footer?.accentColor || '#C7A17A';
   const showBenefitsBar = footer?.showBenefitsBar !== false;
   const benefits = footer?.benefits || [
-    { icon: 'Truck', title: 'Frete Grátis', desc: 'Acima de R$ 250' },
+    { icon: 'Truck', title: 'Frete Grátis', desc: 'Para todo o Brasil' },
     { icon: 'RefreshCcw', title: 'Troca Fácil', desc: 'Até 7 dias' },
     { icon: 'CreditCard', title: 'Até 10x', desc: 'No cartão' },
     { icon: 'ShieldCheck', title: 'Compra Segura', desc: 'SSL Certificado' },
