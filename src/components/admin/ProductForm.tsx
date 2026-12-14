@@ -73,7 +73,7 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
     height: '2',
     width: '15',
     length: '20',
-    shippingTime: '10-20 dias',
+    shippingTime: '5-12 dias úteis',
     status: 'active',
     featured: false,
     bestseller: false,
