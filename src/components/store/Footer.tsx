@@ -317,7 +317,7 @@ export function Footer() {
           </div>
           
           <div className="text-center md:text-right">
-             <p className="text-xs text-white/70 uppercase tracking-[0.4em]">© {currentYear} {settings?.storeName || 'Toda Bela'} • {footer?.copyrightSuffix || 'Moda Plus Size'}</p>
+             <p className="text-xs text-white/70 uppercase tracking-[0.4em]">© {currentYear} {settings?.storeName || 'Toda Bela'} • {footer?.copyrightSuffix || 'Moda Feminina'}</p>
              {settings?.cnpj && footer?.showCnpj !== false && <p className="text-xs text-white/70 uppercase tracking-widest mt-1">{settings.legalName ? `${settings.legalName} • ` : ''}CNPJ: {settings.cnpj}</p>}
           </div>
         </div>

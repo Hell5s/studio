@@ -84,7 +84,7 @@ const DEFAULT_FOOTER = {
   contactTitle: 'Contato',
   socials: { facebook: '', youtube: '' },
   payments: { pix: true, visa: true, mastercard: true, elo: true, amex: true, securitySeal: true },
-  copyrightSuffix: 'Moda Plus Size',
+  copyrightSuffix: 'Moda Feminina',
   showCnpj: true
 };
 

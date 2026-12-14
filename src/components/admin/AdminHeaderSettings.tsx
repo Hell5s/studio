@@ -60,7 +60,7 @@ export function AdminHeaderSettings() {
   const [formData, setFormData] = useState({
     navLinks: [] as any[],
     brandName: 'Toda Bela',
-    brandSubtitle: 'Moda Plus Size',
+    brandSubtitle: 'Moda Feminina',
     headerLogoUrl: '',
     shippingMessage: 'Frete grátis para todo o Brasil',
     shippingBgColor: '#6E3C47',

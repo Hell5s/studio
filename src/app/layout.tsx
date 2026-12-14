@@ -15,7 +15,7 @@ const montserrat = Montserrat({ subsets: ['latin'], weight: ['500', '600'], disp
 const playfair = Cormorant_Garamond({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'], display: 'swap', variable: '--font-playfair' });
 
 export const metadata: Metadata = {
-  title: 'Toda Bela | Moda Plus Size',
+  title: 'Toda Bela | Moda Feminina Moderna',
   description: 'Descubra looks modernos e elegantes para todas as ocasiões na Toda Bela.',
 };
 

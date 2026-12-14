@@ -23,7 +23,7 @@ export function AdminSettings() {
 
   const [formData, setFormData] = useState({
     storeName: 'Toda Bela',
-    tagline: 'Moda Plus Size',
+    tagline: 'Moda Feminina Moderna',
     contactEmail: 'contato@todabela.com.br',
     whatsapp: '(11) 99999-9999',
     instagram: '@todabela',

@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: 'Toda Bela' };
   const { product } = data;
   const image = imageOf(product.images?.[0]) || imageOf(product.image);
-  const description = plain(product.description || '').slice(0, 155) || `${product.name} na Toda Bela - Moda Plus Size.`;
+  const description = plain(product.description || '').slice(0, 155) || `${product.name} na Toda Bela - Moda Feminina.`;
   return {
     title: `${product.name} | Toda Bela`,
     description,

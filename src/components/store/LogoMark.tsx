@@ -16,7 +16,7 @@ export function LogoMark({ className }: LogoMarkProps) {
   const { data: settings } = useDoc(settingsRef);
 
   const brandName = settings?.brandName || 'Toda Bela';
-  const brandSubtitle = settings?.brandSubtitle || 'Moda Plus Size';
+  const brandSubtitle = settings?.brandSubtitle || 'Moda feminina';
   const logoUrl = settings?.headerLogoUrl;
 
   return (
