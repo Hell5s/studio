@@ -117,7 +117,7 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
         </div>
 
         <div className="w-full transition-all duration-500">
-          <nav className="max-w-[1400px] mx-auto px-4 md:px-12 h-16 md:h-[72px] flex items-center justify-between relative">
+          <nav className="max-w-[1400px] mx-auto px-4 md:px-12 h-16 md:h-[72px] flex items-center justify-between relative lg:max-xl:px-6">
 
             <div className="flex-1 lg:hidden flex items-center gap-1">
               <button
@@ -163,13 +163,13 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
               )}
             </div>
 
-            <div className="hidden lg:flex items-center gap-5 xl:gap-10 flex-1">
+            <div className="hidden lg:flex items-center gap-4 xl:gap-10 flex-1">
               {navLinks.map((link: any) => (
                 <Link
                   key={link.label}
                   href={link.href}
                   className={cn(
-                    "text-[11px] font-medium font-[family-name:var(--font-montserrat)] tracking-[0.14em] xl:tracking-[0.24em] whitespace-nowrap transition-all duration-200 relative group pb-0.5",
+                    "font-medium font-[family-name:var(--font-montserrat)] text-[10px] xl:text-[11px] tracking-[0.1em] xl:tracking-[0.24em] whitespace-nowrap transition-all duration-200 relative group pb-0.5",
                     link.highlight && "text-accent"
                   )}
                   style={{ 
@@ -190,7 +190,7 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
               <Link href="/">
                 <div 
                   className={cn(
-                    "transition-all duration-500 scale-90 md:scale-100",
+                    "transition-all duration-500 scale-90 md:scale-100 max-xl:[&_#logo-ball]:hidden",
                     isTransparent && "brightness-0 invert [&_#logo-ball]:opacity-0 [&_#logo-ball]:pointer-events-none [&_#logo-ball]:w-0 [&_#logo-ball]:overflow-hidden" 
                   )}
                   style={isTransparent ? { filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.5))' } : undefined}
