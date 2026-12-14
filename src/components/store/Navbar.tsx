@@ -163,13 +163,13 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
               )}
             </div>
 
-            <div className="hidden lg:flex items-center gap-10 flex-1">
+            <div className="hidden lg:flex items-center gap-5 xl:gap-10 flex-1">
               {navLinks.map((link: any) => (
                 <Link
                   key={link.label}
                   href={link.href}
                   className={cn(
-                    "text-[11px] font-medium font-[family-name:var(--font-montserrat)] tracking-[0.24em] whitespace-nowrap transition-all duration-200 relative group pb-0.5",
+                    "text-[11px] font-medium font-[family-name:var(--font-montserrat)] tracking-[0.14em] xl:tracking-[0.24em] whitespace-nowrap transition-all duration-200 relative group pb-0.5",
                     link.highlight && "text-accent"
                   )}
                   style={{ 
