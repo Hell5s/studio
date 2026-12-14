@@ -48,7 +48,7 @@ const DEFAULT_FOOTER = {
   logoUrl: '',
   showBenefitsBar: true,
   benefits: [
-    { icon: 'Truck', title: 'Frete Grátis', desc: 'Acima de R$ 250' },
+    { icon: 'Truck', title: 'Frete Grátis', desc: 'Para todo o Brasil' },
     { icon: 'RefreshCcw', title: 'Troca Fácil', desc: 'Até 30 dias' },
     { icon: 'CreditCard', title: 'Até 10x', desc: 'No cartão' },
     { icon: 'ShieldCheck', title: 'Compra Segura', desc: 'SSL Certificado' },

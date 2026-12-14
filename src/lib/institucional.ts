@@ -157,7 +157,7 @@ O prazo é de 5 a 12 dias úteis, contados a partir da aprovação do pagamento,
 ### Como rastreio meu pedido?
 Quando o pedido é enviado, você recebe um e-mail com o código de rastreio. Você também pode consultar pela opção "Rastrear Pedido", no rodapé do site, ou em "Meus Pedidos".
 ### Como funciona o frete grátis?
-Oferecemos frete grátis nas condições informadas no topo do site e no carrinho (regiões atendidas e valor mínimo de compra). O valor do frete aparece sempre antes de você finalizar o pedido.
+O frete é grátis para todo o Brasil, sem valor mínimo de compra. O prazo de entrega é de 5 a 12 dias úteis após a confirmação do pagamento.
 ### Meu pedido atrasou ou não chegou. O que faço?
 Confira o rastreio. Se o prazo informado já passou ou o status não atualiza, fale com a gente com o número do pedido, que verificamos junto à transportadora.
 ### Posso mudar o endereço de entrega?
