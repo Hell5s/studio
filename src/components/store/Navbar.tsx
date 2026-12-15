@@ -166,7 +166,7 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
               )}
             </div>
 
-            <div className="hidden lg:flex items-center gap-4 xl:gap-10 flex-1">
+            <div className="hidden lg:flex items-center gap-3 xl:gap-10 flex-1">
               {navLinks.map((link: any) => (
                 <Link
                   key={link.label}
@@ -193,7 +193,7 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
               <Link href="/">
                 <div 
                   className={cn(
-                    "transition-all duration-500 scale-90 md:scale-100 max-xl:[&_#logo-ball]:hidden",
+                    "transition-all duration-500 scale-90 md:scale-100",
                     isTransparent && "brightness-0 invert [&_#logo-ball]:opacity-0 [&_#logo-ball]:pointer-events-none [&_#logo-ball]:w-0 [&_#logo-ball]:overflow-hidden" 
                   )}
                   style={isTransparent ? { filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.5))' } : undefined}
