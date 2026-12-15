@@ -64,9 +64,12 @@ export function Navbar({ onOpenLogin, onOpenCart, onOpenFavorites, cartCount, on
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSearch?.(searchValue);
+    const q = searchValue.trim();
     setIsSearchOpen(false);
     setIsMenuOpen(false);
+    // Busca funciona em qualquer página: vai para a listagem filtrada.
+    if (q) router.push(`/produtos?q=${encodeURIComponent(q)}`);
+    else onSearch?.(searchValue);
   };
 
   const handleAdminClick = () => {

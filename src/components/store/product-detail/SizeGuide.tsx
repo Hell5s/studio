@@ -29,7 +29,9 @@ export function SizeGuide({ description, sizes }: { description?: string; sizes?
         <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto rounded-[1.5rem] p-6 md:p-8">
           <DialogTitle className="font-headline text-2xl text-primary">Guia de medidas</DialogTitle>
           <DialogDescription className="text-sm text-gray-700">
-            Medidas da peça. Compare com uma roupa sua que veste bem.
+            {isCompleteChart(chart)
+              ? 'Medidas da peça. Compare com uma roupa sua que veste bem.'
+              : 'Medidas de referência do corpo para ajudar a escolher o tamanho.'}
           </DialogDescription>
 
           {isCompleteChart(chart) ? (

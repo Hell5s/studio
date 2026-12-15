@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Minus, Plus, ShoppingBag, Camera } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Camera, RefreshCw, ShieldCheck, CreditCard } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn, getItemImageUrl } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
@@ -431,6 +431,12 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
           <ShoppingBag className="h-4 w-4" />
           {soldOut ? 'ESGOTADO' : 'ADICIONAR AO MEU CARRINHO'}
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-bold text-primary/80">
+        <span className="flex items-center gap-1.5"><RefreshCw className="h-4 w-4" />Troca fácil em até 7 dias</span>
+        <span className="flex items-center gap-1.5"><ShieldCheck className="h-4 w-4" />Compra segura pelo Mercado Pago</span>
+        <span className="flex items-center gap-1.5"><CreditCard className="h-4 w-4" />Pix ou cartão em até 10x</span>
       </div>
 
       <ShippingCalculator subtotal={(Number(product.price) || 0) * quantity} />
