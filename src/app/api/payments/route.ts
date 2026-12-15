@@ -73,6 +73,28 @@ export async function POST(request: Request) {
       notification_url: `${SITE_URL}/api/webhook/mercadopago`,
     };
 
+    // Dados da compra para o antifraude do Mercado Pago (melhora a aprovação de cartão).
+    const c = order.customer || {};
+    const phone = String(c.phone || '').replace(/\D/g, '');
+    const zip = String(c.zip || '').replace(/\D/g, '');
+    paymentPayload.statement_descriptor = 'TODABELA';
+    paymentPayload.additional_info = {
+      items: (order.items || []).map((i: any) => ({
+        id: String(i.productId || i.id || ''),
+        title: String(i.name || 'Produto Toda Bela'),
+        category_id: 'fashion',
+        quantity: Number(i.quantity) || 1,
+        unit_price: Number(i.price) || 0,
+      })),
+      payer: {
+        first_name: firstName,
+        last_name: lastName,
+        ...(phone.length >= 10 && { phone: { area_code: phone.slice(0, 2), number: phone.slice(2) } }),
+        address: { zip_code: zip, street_name: c.address || '' },
+      },
+      shipments: { receiver_address: { zip_code: zip, street_name: c.address || '', city_name: c.city || '', state_name: c.state || '' } },
+    };
+
     // Adiciona endereço se disponível (Muitas vezes obrigatório para boleto)
     if (formData.payer?.address) {
       paymentPayload.payer.address = {
@@ -99,7 +121,8 @@ export async function POST(request: Request) {
       headers: {
         'Authorization': `Bearer ${process.env.MERCADOPAGO_ACCESS_TOKEN}`,
         'Content-Type': 'application/json',
-        'X-Idempotency-Key': `${formData.external_reference}-${Date.now()}`
+        'X-Idempotency-Key': `${formData.external_reference}-${Date.now()}`,
+        ...(formData.device_id && { 'X-meli-session-id': String(formData.device_id) }),
       },
       body: JSON.stringify(paymentPayload),
     });

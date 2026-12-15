@@ -123,6 +123,16 @@ function CheckoutContent() {
     setShippingPrice(calcShippingPrice(shippingSettings, opt, entrega.state, subtotal));
   }, [entrega.state, shippingSettings, subtotal, selectedShippingId]);
 
+  // Antifraude do Mercado Pago: identifica o aparelho (MP_DEVICE_SESSION_ID); sem ele muitos cartões são recusados por segurança.
+  useEffect(() => {
+    if (document.getElementById('mp-security')) return;
+    const s = document.createElement('script');
+    s.id = 'mp-security';
+    s.src = 'https://www.mercadopago.com/v2/security.js';
+    s.setAttribute('view', 'checkout');
+    document.body.appendChild(s);
+  }, []);
+
   // Re-validar cupom se o subtotal mudar
   useEffect(() => {
     if (appliedCoupon && subtotal > 0) {
@@ -530,6 +540,7 @@ function CheckoutContent() {
             transaction_amount: totalGeral,
             external_reference: currentOrderId,
             description: `Pedido Toda Bela #${currentOrderId}`,
+            device_id: (window as any).MP_DEVICE_SESSION_ID,
             payer: {
               ...formData.payer,
               email: formData.payer?.email || identificacao.email || user?.email || '',
@@ -605,6 +616,7 @@ function CheckoutContent() {
             transaction_amount: totalGeral,
             external_reference: currentOrderId,
             description: `Pedido Toda Bela #${currentOrderId}`,
+            device_id: (window as any).MP_DEVICE_SESSION_ID,
             payer: {
               email: identificacao.email || user?.email || '',
               first_name: identificacao.nome.split(' ')[0],
