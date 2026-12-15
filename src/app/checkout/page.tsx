@@ -1097,7 +1097,6 @@ function CheckoutContent() {
                         <button onClick={() => setPaymentMethod('pix')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'pix' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <QrCode className="h-5 w-5" />
                           <span className="text-center">PIX</span>
-                          <span className={cn("text-[12px] normal-case tracking-normal font-bold", paymentMethod === 'pix' ? "text-emerald-300" : "text-emerald-700")}>Recomendado • aprovação na hora</span>
                         </button>
                         <button onClick={() => setPaymentMethod('cartao')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'cartao' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <CreditCard className="h-5 w-5" />
