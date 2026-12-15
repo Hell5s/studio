@@ -20,7 +20,7 @@ export function newEventId(): string {
  * Dispara evento no Pixel (navegador) e na API de Conversões (servidor) com o mesmo eventId.
  * params.user_data ({ email, phone }) vai só para o servidor, nunca para o Pixel.
  */
-export function trackEvent(name: string, params?: Record<string, unknown>, eventId?: string): void {
+export function trackEvent(name: string, params?: Record<string, unknown>, eventId?: string, opts?: { browserOnly?: boolean }): void {
   if (typeof window === 'undefined' || isDenied()) return;
   const id = eventId || newEventId();
   const { user_data, ...custom } = (params || {}) as Record<string, unknown>;
@@ -28,6 +28,9 @@ export function trackEvent(name: string, params?: Record<string, unknown>, event
   try {
     if (typeof w.fbq === 'function') w.fbq('track', name, custom, { eventID: id });
   } catch {}
+  // browserOnly: Purchase da confirmação é só navegador; o servidor autoritativo é o webhook
+  // do Mercado Pago (sendPurchaseCapi). Sem isso, o mesmo pedido gera 2 eventos de servidor.
+  if (opts?.browserOnly) return;
   try {
     fetch('/api/meta-capi', {
       method: 'POST',

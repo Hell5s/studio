@@ -22,6 +22,9 @@ export async function POST(req: NextRequest) {
   if (!name || !/^[A-Za-z][A-Za-z0-9_]*$/.test(name) || !eventId) {
     return NextResponse.json({ error: 'Evento inválido' }, { status: 400 });
   }
+  // Purchase de servidor é exclusivo do webhook do Mercado Pago (sendPurchaseCapi, 1x por
+  // pedido pago). Aceitar aqui duplicaria o evento de servidor do mesmo pedido.
+  if (name === 'Purchase') return new NextResponse(null, { status: 204 });
 
   const custom =
     b.custom_data && typeof b.custom_data === 'object' && !Array.isArray(b.custom_data) ? b.custom_data : undefined;
