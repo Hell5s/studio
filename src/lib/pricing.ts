@@ -122,12 +122,20 @@ export function freeShippingRule(settings: any): string {
   return `Frete grátis a partir de ${parts.join(' e ')}.`;
 }
 
-// Soma dias úteis (sáb/dom não contam; feriados ignorados).
+// Feriados nacionais fixos (mês-dia). Feriados móveis (Carnaval, Sexta-feira
+// Santa, Corpus Christi) ficam fora por ora, decisão do dono.
+const NATIONAL_HOLIDAYS = new Set([
+  '01-01', '04-21', '05-01', '09-07', '10-12',
+  '11-02', '11-15', '11-20', '12-25',
+]);
+
+// Soma dias úteis (sáb/dom e feriados nacionais fixos não contam).
 export function addBusinessDays(from: Date, days: number): Date {
   const d = new Date(from);
   while (days > 0) {
     d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 0 && d.getDay() !== 6) days--;
+    const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (d.getDay() !== 0 && d.getDay() !== 6 && !NATIONAL_HOLIDAYS.has(key)) days--;
   }
   return d;
 }

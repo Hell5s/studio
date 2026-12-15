@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
 import { collection, query, limit, orderBy } from 'firebase/firestore';
 import { Navbar } from '@/components/store/Navbar';
@@ -29,7 +30,9 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from '@/lib/utils';
 
-export default function AllProductsPage() {
+function AllProductsPageInner() {
+  const searchParams = useSearchParams();
+  const searchQuery = (searchParams.get('q') || '').trim();
   const db = useFirestore();
   const { cart, addToCart, updateQuantity, removeFromCart, cartCount, cartTotal } = useCart();
   
@@ -61,6 +64,13 @@ export default function AllProductsPage() {
     // Produto despublicado some da vitrine de verdade.
     let result = products.filter(p => p.published !== false);
 
+    // Busca (?q=): nome/categoria, sem diferenciar acento nem caixa.
+    if (searchQuery) {
+      const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const q = norm(searchQuery);
+      result = result.filter(p => norm(`${p.name || ''} ${p.category || ''} ${(p.categories || []).join(' ')}`).includes(q));
+    }
+
     // Filtro por Tamanho
     if (selectedSizes.length > 0) {
       result = result.filter(p => 
@@ -76,7 +86,7 @@ export default function AllProductsPage() {
     }
 
     return result;
-  }, [products, selectedSizes, sortOrder]);
+  }, [products, selectedSizes, sortOrder, searchQuery]);
 
   // Extrair tamanhos únicos disponíveis
   const availableSizes = useMemo(() => {
@@ -289,5 +299,13 @@ export default function AllProductsPage() {
         onSuccess={() => {}}
       />
     </div>
+  );
+}
+
+export default function AllProductsPage() {
+  return (
+    <Suspense fallback={<div className="h-screen flex items-center justify-center"><Loader2 className="animate-spin text-accent" /></div>}>
+      <AllProductsPageInner />
+    </Suspense>
   );
 }

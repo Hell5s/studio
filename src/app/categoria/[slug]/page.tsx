@@ -63,7 +63,9 @@ export default function CategoryPage() {
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "") // Remove acentos
       .replace(/ç/g, "c")
-      .replace(/\s+/g, '-');
+      .replace(/\s+/g, '-')
+      // "Natal e Ano Novo" casa com o link "natal-ano-novo" (e vice-versa).
+      .split('-').filter(w => !['e', 'de', 'da', 'do', 'das', 'dos'].includes(w)).join('-');
   };
 
   const category = useMemo(() => {

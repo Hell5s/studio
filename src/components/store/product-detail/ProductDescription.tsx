@@ -36,7 +36,12 @@ export function ProductDescription({ text, productName }: ProductDescriptionProp
     processedText = processedText.replace(/((?<!\*)\*(?!\*)|•)/g, '\n$1');
   }
 
-  const lines = processedText.split('\n').map(l => l.trim()).filter(Boolean);
+  // Cadastro com numeração cortada ("G1: veste 46, 48 e", "G3: veste , 54 e 56"):
+  // limpa a exibição sem inventar número que não está no texto original.
+  const cleanSizeLine = (l: string) => /veste/i.test(l)
+    ? l.replace(/veste\s*,\s*/i, 'veste ').replace(/,\s*,/g, ',').replace(/\s+e\s*$/i, '').replace(/,\s*$/,'')
+    : l;
+  const lines = processedText.split('\n').map(l => cleanSizeLine(l.trim())).filter(Boolean);
   const blocks: React.ReactNode[] = [];
 
   let isInsideTable = false;

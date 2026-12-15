@@ -48,6 +48,7 @@ export function ProductHeading({ product, className, as: Tag = 'h1' }: { product
         </div>
         {end && <p className="text-xs font-bold text-red-700">Promoção até {end.toLocaleDateString('pt-BR')}</p>}
         <p className="text-sm text-primary/80 font-medium">ou {installmentText(price)}</p>
+        <p className="text-sm font-bold text-emerald-700">Pix com aprovação na hora · frete grátis para todo o Brasil</p>
         {low !== null && <p className="text-sm font-bold text-red-700">Últimas peças: restam {low}</p>}
       </div>
     </div>
