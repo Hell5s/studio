@@ -121,10 +121,15 @@ export async function POST(request: Request) {
             msg += `Pedido #${orderId}\n`;
             msg += `${customerName} — ${formatBRL(prev.total || 0)}\n`;
 
-            prev.items?.forEach((item: any) => {
+            for (const item of prev.items || []) {
               const specs = [item.selectedSize, item.selectedColor].filter(Boolean).join(', ');
               msg += `${item.quantity}x ${item.name}${specs ? ` (${specs})` : ''}\n`;
-            });
+              // Link do fornecedor: é de lá que se compra e se confere se ainda tem.
+              const pid = String(item.productId || item.id || '');
+              const priv = pid ? (await db.collection('productsPrivate').doc(pid).get().catch(() => null))?.data() : null;
+              const link = priv?.supplierUrl || priv?.sourceUrl;
+              if (link) msg += `   Fornecedor: ${link}\n`;
+            }
 
             const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.todabelaoficial.com.br';
             msg += `\nVer no painel: ${siteUrl}/?admin=true`;

@@ -13,7 +13,7 @@ import {
   ArrowUpDown,
   Copy
 } from 'lucide-react';
-import { useCollection, useFirestore, useMemoFirebase, addDocumentNonBlocking, deleteDocumentNonBlocking } from '@/firebase';
+import { useCollection, useFirestore, useMemoFirebase, addDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase';
 import { collection, query, orderBy, doc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -208,7 +208,26 @@ export function ProductManagement() {
                       </div>
                     </td>
                     <td className="px-8 py-6">
-                      <span className="text-sm font-medium">{p.stock} un</span>
+                      {/* Loja é dropshipping: o estoque real está no fornecedor, então aqui é só esgotar/reativar. */}
+                      <div className="flex flex-col items-start gap-1">
+                        <Button
+                          size="sm"
+                          variant={Number(p.stock) > 0 ? 'outline' : 'destructive'}
+                          className="h-7 px-3 text-[10px] font-bold uppercase"
+                          onClick={() => {
+                            const esgotar = Number(p.stock) > 0;
+                            updateDocumentNonBlocking(doc(db, 'products', p.id), { stock: esgotar ? 0 : 10 });
+                            toast({ title: esgotar ? 'Produto esgotado' : 'Produto reativado', description: p.name });
+                          }}
+                        >
+                          {Number(p.stock) > 0 ? 'Esgotar' : 'Esgotado · reativar'}
+                        </Button>
+                        {(p.supplierUrl || p.sourceUrl) && (
+                          <a href={p.supplierUrl || p.sourceUrl} target="_blank" rel="noreferrer" className="text-[10px] font-bold uppercase text-accent underline">
+                            Ver no fornecedor
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="px-8 py-6">
                       {p.published !== false ? (
