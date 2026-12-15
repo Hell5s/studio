@@ -848,13 +848,8 @@ function CheckoutContent() {
           </div>
           
           <Link href="/" className="flex shrink-0"><LogoMark /></Link>
-          
-          <div className="flex-1 flex justify-end">
-            <div className="flex items-center gap-1 md:gap-2 text-emerald-700">
-                <ShieldCheck className="h-4 w-4 md:h-5 md:w-5" />
-                <span className="text-[12px] font-black uppercase tracking-widest">Compra segura</span>
-            </div>
-          </div>
+
+          <div className="flex-1" />
         </div>
 
         <div className="bg-secondary/40 py-2 md:py-3 w-full border-t border-primary/10">

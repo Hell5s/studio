@@ -416,7 +416,6 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
                 <span className={freeEverywhere ? 'text-emerald-700 font-bold' : ''}>{freeEverywhere ? 'GRÁTIS para todo o Brasil' : 'Calculado no checkout'}</span>
               </div>
               <p className="text-xs text-primary/70">Entrega estimada: {deliveryEstimateText(opts[0]?.days || '5-12 dias úteis')}</p>
-              <p className="text-xs font-bold text-emerald-700">Pix com aprovação na hora, sem custo extra.</p>
             </div>
 
             <div className="flex justify-between items-end">
