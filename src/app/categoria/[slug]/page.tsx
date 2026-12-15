@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
-import { collection, query, where, limit, or } from 'firebase/firestore';
+import { collection, query, limit } from 'firebase/firestore';
 import { Navbar } from '@/components/store/Navbar';
 import { Footer } from '@/components/store/Footer';
 import { ProductCard } from '@/components/store/ProductCard';
@@ -76,30 +76,33 @@ export default function CategoryPage() {
 
   const categoryName = category?.name || '';
 
-  // Busca de produtos com or(...) para suportar categorias simples e múltiplas
+  // Produtos buscados sem depender da coleção de categorias: o filtro é no
+  // cliente, comparando o slug normalizado com category/categories de cada
+  // produto. Assim "natal-ano-novo" encontra os produtos marcados como
+  // "Natal e Ano Novo" mesmo se a categoria não estiver cadastrada ou a
+  // consulta encadeada falhar (antes isso exibia "Novidades em breve").
   const productsQuery = useMemoFirebase(() => {
-    if (!db || !categoryName) return null;
-    return query(
-      collection(db, 'products'), 
-      or(
-        where('category', '==', categoryName),
-        where('categories', 'array-contains', categoryName)
-      ),
-      limit(100)
-    );
-  }, [db, categoryName]);
+    if (!db) return null;
+    return query(collection(db, 'products'), limit(300));
+  }, [db]);
 
-  const { data: rawProducts, isLoading } = useCollection(productsQuery);
+  const { data: rawProducts, isLoading: productsLoading } = useCollection(productsQuery);
+  // Sem dados ainda = carregando; nunca mostrar "Novidades em breve" nesse estado.
+  const isLoading = productsLoading || rawProducts === null;
 
   const products = useMemo(() => {
-    if (!rawProducts) return [];
-    // Ordenação padrão por data de criação (recentes primeiro) no cliente para evitar erros de índice com or(...)
-    return rawProducts.filter(p => p.published !== false).sort((a, b) => {
+    if (!rawProducts || !decodedSlug) return [];
+    const targetSlug = normalizeForComparison(decodedSlug);
+    const inCategory = (p: any) => {
+      const labels = [p.category, ...(Array.isArray(p.categories) ? p.categories : [])];
+      return labels.some(l => typeof l === 'string' && normalizeForComparison(l) === targetSlug);
+    };
+    return rawProducts.filter(p => p.published !== false && inCategory(p)).sort((a, b) => {
       const dateA = a.createdAt?.toMillis?.() || (typeof a.createdAt === 'string' ? new Date(a.createdAt).getTime() : 0);
       const dateB = b.createdAt?.toMillis?.() || (typeof b.createdAt === 'string' ? new Date(b.createdAt).getTime() : 0);
       return dateB - dateA;
     });
-  }, [rawProducts]);
+  }, [rawProducts, decodedSlug]);
 
   // Lógica de Filtro e Ordenação (Client-side)
   const filteredAndSortedProducts = useMemo(() => {
