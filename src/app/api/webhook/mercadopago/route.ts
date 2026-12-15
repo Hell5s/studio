@@ -71,7 +71,9 @@ export async function POST(request: Request) {
 
         let newStatus = 'pending';
         if (status === 'approved') newStatus = 'paid';
-        if (status === 'rejected' || status === 'cancelled') newStatus = 'canceled';
+        // Cartão recusado mantém o pedido aberto para a cliente tentar Pix ou outro cartão;
+        // o cron de pedidos expirados cancela depois se ninguém pagar.
+        if (status === 'cancelled') newStatus = 'canceled';
         if (status === 'in_process') newStatus = 'pending';
         if (status === 'refunded') newStatus = 'refunded';
 
@@ -91,6 +93,7 @@ export async function POST(request: Request) {
           status: newStatus,
           paymentId: String(dataId),
           paymentStatus: amountMismatch ? 'amount_mismatch' : status,
+          paymentStatusDetail: payment.status_detail || null,
           paymentAmountMismatch: amountMismatch,
           updatedAt: new Date(),
         });

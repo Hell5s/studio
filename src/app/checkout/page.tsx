@@ -583,7 +583,7 @@ function CheckoutContent() {
           router.push('/pedido-pendente');
         }
       } else {
-        toast({ title: "Pagamento Recusado", description: "Verifique os dados do cartão ou escolha outro método.", variant: "destructive" });
+        toast({ title: "Cartão recusado pelo banco", description: "Seu pedido continua reservado. Pague com Pix (aprovação na hora) ou tente outro cartão.", variant: "destructive" });
       }
     } catch (error: any) {
       console.error('Payment Error:', error);
