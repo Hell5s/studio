@@ -81,7 +81,7 @@ export async function POST(request: Request) {
         // recalculado aqui com os preços do banco (não com o que veio do navegador).
         let amountMismatch: { paid: number; expected: number } | null = null;
         if (newStatus === 'paid') {
-          const computed = await computeOrderTotal(db, prev);
+          const computed = await computeOrderTotal(db, prev, payment.payment_method_id);
           const paid = Number(payment.transaction_amount) || 0;
           if (computed.problems.length || paid + 0.01 < computed.total) {
             amountMismatch = { paid, expected: computed.total };

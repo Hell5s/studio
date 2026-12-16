@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Este pedido não está mais aguardando pagamento.' }, { status: 409 });
     }
 
-    const computed = await computeOrderTotal(db, order);
+    const computed = await computeOrderTotal(db, order, formData.payment_method_id);
     if (computed.problems.length || computed.total <= 0) {
       return NextResponse.json({ message: computed.problems[0] || 'Valor do pedido inválido.' }, { status: 400 });
     }
@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     await orderRef.update({
       subtotal: computed.subtotal,
       couponDiscount: computed.discount,
+      pixDiscount: computed.pixDiscount,
       'shipping.price': computed.shipping,
       total: computed.total,
       updatedAt: new Date(),

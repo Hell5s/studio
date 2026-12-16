@@ -36,7 +36,7 @@ import { GoogleAuthProvider, signInWithPopup, signInAnonymously, createUserWithE
 import Link from 'next/link';
 import { LogoMark } from '@/components/store/LogoMark';
 import { cn, getItemImageUrl } from '@/lib/utils';
-import { calcOrderTotal, calcShippingPrice, CEP_STORAGE_KEY, deliveryEstimateText, findShippingOption, generateOrderId, isValidUf, toNumber } from '@/lib/pricing';
+import { calcOrderTotal, calcPixDiscount, calcShippingPrice, CEP_STORAGE_KEY, deliveryEstimateText, findShippingOption, generateOrderId, isValidUf, toNumber } from '@/lib/pricing';
 import { trackEvent } from '@/lib/metaPixel';
 import { PRIVATE_PRODUCT_FIELDS } from '@/lib/product-private';
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
@@ -311,7 +311,13 @@ function CheckoutContent() {
     }
   };
 
-  const totalGeral = calcOrderTotal(subtotal, discount, shippingPrice ?? 0);
+  // Desconto do Pix (10% só nos produtos elegíveis, item a item): entra no total
+  // apenas com Pix selecionado; cartão/boleto pagam o total cheio. O servidor
+  // recalcula igual em /api/payments e no webhook, com os preços do banco.
+  const pixDiscountAll = useMemo(() => calcPixDiscount(sessionItems), [sessionItems]);
+  const pixDiscount = paymentMethod === 'pix' ? pixDiscountAll : 0;
+  const cardTotal = calcOrderTotal(subtotal, discount, shippingPrice ?? 0);
+  const totalGeral = calcOrderTotal(subtotal, discount + pixDiscount, shippingPrice ?? 0);
 
   const handleGoogleAuth = async () => {
     if (authLoading) return;
@@ -505,6 +511,7 @@ function CheckoutContent() {
         },
         couponCode: appliedCoupon?.code || null,
         couponDiscount: discount,
+        pixDiscount: pixDiscount,
         coupon: appliedCoupon ? { ...appliedCoupon } : null,
         updatedAt: serverTimestamp(),
         createdAt: serverTimestamp()
@@ -1363,6 +1370,16 @@ function CheckoutContent() {
                     </div>
                   )}
 
+                  {pixDiscount > 0 && (
+                    <div className="flex justify-between text-[12px] text-emerald-600 uppercase font-black tracking-tight animate-in slide-in-from-top-2">
+                      <span>Desconto Pix (10% OFF)</span>
+                      <span>- {formatPrice(pixDiscount)}</span>
+                    </div>
+                  )}
+                  {pixDiscountAll > 0 && paymentMethod !== 'pix' && currentStep === 'pagamento' && (
+                    <p className="text-[12px] text-emerald-700 font-bold">Pagando no Pix, você economiza {formatPrice(pixDiscountAll)} nesta compra.</p>
+                  )}
+
                   <div className="flex justify-between text-[13px] text-primary/80 uppercase font-bold tracking-tight"><span>Envio</span><span className={freeEverywhere || shippingPrice === 0 ? 'text-emerald-700' : ''}>{shippingPrice === null ? (freeEverywhere ? 'Grátis para todo o Brasil' : 'A calcular') : shippingPrice === 0 ? 'Grátis' : formatPrice(shippingPrice)}</span></div>
                   {findShippingOption(shippingSettings, selectedShippingId)?.days && (
                     <p className="text-[12px] text-primary/70">Entrega estimada: {deliveryEstimateText(findShippingOption(shippingSettings, selectedShippingId).days)}</p>
@@ -1372,7 +1389,7 @@ function CheckoutContent() {
                     <span className="text-sm font-black uppercase text-primary tracking-wide shrink-0">Total</span>
                     <div className="text-right min-w-0">
                        <span className="text-3xl md:text-4xl font-headline font-bold text-primary leading-none block truncate">{formatPrice(totalGeral)}</span>
-                       <span className="text-[12px] text-primary/80 font-semibold block mt-1">ou 10x de {formatPrice(totalGeral / 10)} no cartão</span>
+                       <span className="text-[12px] text-primary/80 font-semibold block mt-1">ou 10x de {formatPrice(cardTotal / 10)} no cartão</span>
                     </div>
                   </div>
                </div>

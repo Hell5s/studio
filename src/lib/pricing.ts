@@ -97,6 +97,47 @@ export function calcOrderTotal(subtotal: number, discount: number, shipping: num
   return Math.max(0, roundMoney(subtotal - discount + shipping));
 }
 
+// Desconto no Pix aprovado pelo dono em 16/12/2026: 10% somente nos produtos
+// com custo confirmado (Camélia e Glamour). Para desligar, esvaziar a lista;
+// para expandir, adicionar o ID do produto após auditar custo e frete dele.
+export const PIX_DISCOUNT_RATE = 0.1;
+export const PIX_DISCOUNT_PRODUCT_IDS: string[] = [
+  'prod-1790817093360', // Macaquinho Plus Size Camélia — R$ 149,90 → R$ 134,91 no Pix
+  'prod-1795059753930', // Vestido Glamour Canelado Plus Size — R$ 169,90 → R$ 152,91 no Pix
+];
+
+export function hasPixDiscount(productId: string | undefined | null): boolean {
+  return !!productId && PIX_DISCOUNT_PRODUCT_IDS.includes(String(productId));
+}
+
+// Preço de uma unidade no Pix, arredondado em centavos. É o valor exibido na
+// página do produto e a base do desconto no carrinho/checkout/servidor.
+export function pixUnitPrice(price: number): number {
+  return roundMoney(toNumber(price) * (1 - PIX_DISCOUNT_RATE));
+}
+
+export type PixDiscountItem = {
+  productId?: string | null;
+  id?: string | null;
+  price?: unknown;
+  quantity?: unknown;
+};
+
+// Desconto total do Pix, item a item: só os produtos elegíveis entram, pelo
+// preço unitário informado (no servidor, sempre o preço do banco). Carrinho
+// misto desconta só os elegíveis; os demais entram pelo preço cheio.
+export function calcPixDiscount(items: PixDiscountItem[]): number {
+  let total = 0;
+  for (const item of items || []) {
+    if (!hasPixDiscount(item.productId || item.id)) continue;
+    const price = toNumber(item.price);
+    const quantity = Math.floor(Number(item.quantity)) || 0;
+    if (price <= 0 || quantity < 1) continue;
+    total += (price - pixUnitPrice(price)) * quantity;
+  }
+  return roundMoney(total);
+}
+
 export const formatBRL = (value: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 

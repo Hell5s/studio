@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useAuth, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
-import { deliveryEstimateText, toNumber } from '@/lib/pricing';
+import { calcPixDiscount, deliveryEstimateText, toNumber } from '@/lib/pricing';
 import { GoogleAuthProvider, signInWithPopup, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { trackEvent } from '@/lib/metaPixel';
 import { Button } from '@/components/ui/button';
@@ -87,6 +87,9 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
 
   const discount = coupon?.discount || 0;
   const payable = Math.max(0, total - discount);
+  // Economia no Pix (10% só nos produtos elegíveis): aplicada no checkout ao
+  // escolher Pix; aqui é só aviso, o total da sacola não muda.
+  const pixSavings = calcPixDiscount(cartItems);
 
   useEffect(() => {
     if (!open) {
@@ -416,6 +419,9 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
                 <span className={freeEverywhere ? 'text-emerald-700 font-bold' : ''}>{freeEverywhere ? 'GRÁTIS para todo o Brasil' : 'Calculado no checkout'}</span>
               </div>
               <p className="text-xs text-primary/70">Entrega estimada: {deliveryEstimateText(opts[0]?.days || '5-12 dias úteis')}</p>
+              {pixSavings > 0 && (
+                <p className="text-xs text-emerald-700 font-bold">No Pix, você economiza {formatCurrency(pixSavings)} (10% OFF nas peças participantes).</p>
+              )}
             </div>
 
             <div className="flex justify-between items-end">

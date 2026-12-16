@@ -13,6 +13,7 @@ import { QuickAddPopover } from './QuickAddPopover';
 import cloudinaryLoader from '@/lib/cloudinaryLoader';
 import { useRatingStat } from './product-detail/useReviewStats';
 import { installmentText, isSoldOut } from './product-detail/utils';
+import { hasPixDiscount, pixUnitPrice } from '@/lib/pricing';
 import { SoldOutBadge } from './SoldOutBadge';
 
 interface ProductCardProps {
@@ -274,6 +275,9 @@ export const ProductCard = React.memo(function ProductCard({
         <div className="tb-price mt-auto">
           <span className="tb-now">{formatCurrency(price)}</span>
           {discount > 0 && <span className="tb-old">{formatCurrency(oldPrice!)}</span>}
+          {hasPixDiscount(String(id)) && (
+            <span className="block text-sm font-bold text-emerald-700">{formatCurrency(pixUnitPrice(price))} no Pix (10% OFF)</span>
+          )}
           <span className="tb-inst !text-xs !normal-case !tracking-normal !text-[#6b5b5f]">{installmentText(price) || 'Até 10x no cartão'}</span>
         </div>
       </div>
