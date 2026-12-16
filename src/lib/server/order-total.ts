@@ -1,6 +1,7 @@
 import {
   calcCouponDiscount,
   calcOrderTotal,
+  calcPixDiscount,
   calcShippingPrice,
   findShippingOption,
   roundMoney,
@@ -10,19 +11,23 @@ import {
 export type OrderTotal = {
   subtotal: number;
   discount: number;
+  pixDiscount: number;
   shipping: number;
   total: number;
   problems: string[];
 };
 
 // Recalcula o valor do pedido só com dados do banco (preço do produto, frete e cupom),
-// ignorando qualquer valor que tenha vindo do navegador.
-export async function computeOrderTotal(db: any, order: any): Promise<OrderTotal> {
+// ignorando qualquer valor que tenha vindo do navegador. O desconto do Pix só entra
+// quando o método de pagamento informado é Pix — quem chama precisa passar o método
+// real (formData no pagamento, payment_method_id do Mercado Pago no webhook).
+export async function computeOrderTotal(db: any, order: any, paymentMethodId?: string | null): Promise<OrderTotal> {
   const problems: string[] = [];
   const items: any[] = Array.isArray(order?.items) ? order.items : [];
   if (!items.length) problems.push('Pedido sem itens.');
 
   let subtotal = 0;
+  const pricedItems: { productId: string; price: number; quantity: number }[] = [];
   const productCache = new Map<string, any>();
 
   for (const item of items) {
@@ -49,6 +54,7 @@ export async function computeOrderTotal(db: any, order: any): Promise<OrderTotal
       continue;
     }
     subtotal += price * quantity;
+    pricedItems.push({ productId, price, quantity });
   }
   subtotal = roundMoney(subtotal);
 
@@ -69,11 +75,14 @@ export async function computeOrderTotal(db: any, order: any): Promise<OrderTotal
     if (result.valid) discount = result.discount;
   }
 
+  const pixDiscount = paymentMethodId === 'pix' ? calcPixDiscount(pricedItems) : 0;
+
   return {
     subtotal,
     discount,
+    pixDiscount,
     shipping: shipping ?? 0,
-    total: calcOrderTotal(subtotal, discount, shipping ?? 0),
+    total: calcOrderTotal(subtotal, discount + pixDiscount, shipping ?? 0),
     problems,
   };
 }

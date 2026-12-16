@@ -3,6 +3,7 @@
 import React from 'react';
 import { Share2, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { hasPixDiscount, pixUnitPrice } from '@/lib/pricing';
 import { useRatingStat } from './useReviewStats';
 import { formatBRL, installmentText, lowStockCount, promoEnd } from './utils';
 
@@ -47,6 +48,11 @@ export function ProductHeading({ product, className, as: Tag = 'h1' }: { product
           {hasOld && <p className="text-base text-gray-600 line-through">{formatBRL(oldPrice)}</p>}
         </div>
         {end && <p className="text-xs font-bold text-red-700">Promoção até {end.toLocaleDateString('pt-BR')}</p>}
+        {hasPixDiscount(product.id) && (
+          <p className="text-base font-bold text-emerald-700">
+            {formatBRL(pixUnitPrice(price))} no Pix <span className="text-sm font-black uppercase tracking-wide">(10% OFF)</span>
+          </p>
+        )}
         <p className="text-sm text-primary/80 font-medium">ou {installmentText(price)}</p>
         {low !== null && <p className="text-sm font-bold text-red-700">Últimas peças: restam {low}</p>}
       </div>
