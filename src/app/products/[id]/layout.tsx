@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getAdminDb } from '@/lib/server/firebase-admin';
+import { isProductSoldOut, productDescription } from '@/lib/seo';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.todabelaoficial.com.br';
 
@@ -9,7 +10,7 @@ async function load(id: string) {
   try {
     const db = await getAdminDb();
     const snap = await db.collection('products').doc(id).get();
-    if (!snap.exists) return null;
+    if (!snap.exists) return { notFound: true } as const;
     const product = { id, ...snap.data() } as any;
     const rs = await db.collection('reviews').where('productId', '==', id).where('status', '==', 'published').get();
     const ratings: number[] = rs.docs.map((d: any) => d.data()).filter((r: any) => !r.isDemo && r.rating > 0).map((r: any) => r.rating);
@@ -21,18 +22,22 @@ async function load(id: string) {
 
 const abs = (u: string) => u.replace('https://pub-537c513e694c430d98df40c79ed7e7c6.r2.dev', `${SITE_URL}/fotos`);
 const imageOf = (v: any): string => abs(typeof v === 'string' ? v : v?.url || '');
-const plain = (t: string) => t.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const data = await load(id);
   if (!data) return { title: 'Toda Bela' };
+  if ('notFound' in data) return { title: 'Peça não encontrada | Toda Bela', robots: { index: false, follow: false } };
   const { product } = data;
+  if (product.published === false) {
+    return { title: `${product.name} | Toda Bela`, robots: { index: false, follow: false } };
+  }
   const image = imageOf(product.images?.[0]) || imageOf(product.image);
-  const description = plain(product.description || '').slice(0, 155) || `${product.name} na Toda Bela - Moda Feminina.`;
+  const description = productDescription(product);
   return {
     title: `${product.name} | Toda Bela`,
     description,
+    alternates: { canonical: `${SITE_URL}/products/${id}` },
     openGraph: {
       title: product.name,
       description,
@@ -49,15 +54,15 @@ export default async function ProductLayout({ params, children }: Props) {
   const data = await load(id);
   let jsonLd: any = null;
 
-  if (data) {
-    const { product, ratings } = data;
+  if (data && 'product' in data && data.product.published !== false) {
+    const { product } = data;
+    const ratings = data.ratings ?? [];
     const images = [...(product.images || []), product.image].map(imageOf).filter(Boolean);
-    const stock = product.stock === undefined || product.stock === null || product.stock === '' ? null : Number(product.stock);
     jsonLd = {
       '@context': 'https://schema.org',
       '@type': 'Product',
       name: product.name,
-      description: plain(product.description || ''),
+      description: productDescription(product),
       image: images,
       sku: product.sku || id,
       brand: { '@type': 'Brand', name: 'Toda Bela' },
@@ -66,7 +71,7 @@ export default async function ProductLayout({ params, children }: Props) {
         url: `${SITE_URL}/products/${id}`,
         priceCurrency: 'BRL',
         price: Number(product.price) || 0,
-        availability: stock !== null && stock <= 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+        availability: isProductSoldOut(product) ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
         itemCondition: 'https://schema.org/NewCondition',
       },
       ...(ratings.length > 0 && {
