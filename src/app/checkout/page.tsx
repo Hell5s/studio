@@ -751,6 +751,7 @@ function CheckoutContent() {
   // resposta definitiva encerra a tentativa (clearPaymentAttempt).
   const getPaymentAttemptKey = (method: string, card?: {
     installments?: unknown; issuerId?: unknown; bin?: unknown; lastFourDigits?: unknown;
+    cardholderName?: unknown; payerDoc?: unknown;
   }) => {
     const itemsFingerprint = sessionItems
       .map((it: any) => `${it.productId || it.id}x${it.quantity || 1}@${Number(it.price || 0).toFixed(2)}`)
@@ -759,6 +760,7 @@ function CheckoutContent() {
       currentOrderId, method, totalGeral.toFixed(2), appliedCoupon?.code || '',
       itemsFingerprint,
       card?.installments ?? '', card?.issuerId ?? '', card?.bin ?? '', card?.lastFourDigits ?? '',
+      card?.cardholderName ?? '', card?.payerDoc ?? '',
     ].join('|');
     if (!paymentAttemptRef.current || paymentAttemptRef.current.signature !== signature) {
       const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -847,6 +849,7 @@ function CheckoutContent() {
 
   // additionalData (bin/lastFourDigits do cartão) é o 2º parâmetro do onSubmit do Brick.
   const handlePaymentSubmit = async ({ formData }: any, additionalData?: any) => {
+    if (isProcessing) return;
     if (isZeroTotal) {
       toast({ title: "Total zerado pelo cupom", description: "Este cupom cobre todo o valor e não há o que cobrar. Remova o cupom para pagar normalmente ou fale com a gente no WhatsApp para concluir sem pagamento.", variant: "destructive" });
       return;
@@ -867,6 +870,8 @@ function CheckoutContent() {
               issuerId: formData.issuer_id,
               bin: additionalData?.bin,
               lastFourDigits: additionalData?.lastFourDigits,
+              cardholderName: additionalData?.cardholderName,
+              payerDoc: formData.payer?.identification?.number,
             }),
             external_reference: currentOrderId,
             description: `Pedido Toda Bela #${currentOrderId}`,
@@ -962,6 +967,7 @@ function CheckoutContent() {
   };
 
   const handlePixPayment = async () => {
+    if (isProcessing) return;
     if (isZeroTotal) {
       toast({ title: "Total zerado pelo cupom", description: "Este cupom cobre todo o valor e não há o que cobrar. Remova o cupom para pagar normalmente ou fale com a gente no WhatsApp para concluir sem pagamento.", variant: "destructive" });
       return;
