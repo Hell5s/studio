@@ -36,3 +36,17 @@ export function referenceChart(sizes: string[] | undefined): ReferenceRow[] {
   }
   return rows;
 }
+
+// Equivalência letra -> manequim, da mesma tabela de referência acima.
+export function sizeEquivalence(sizes: string[] | undefined): { size: string; manequim: string }[] {
+  if (!Array.isArray(sizes)) return [];
+  const rows: { size: string; manequim: string }[] = [];
+  for (const size of sizes) {
+    const letter = size.trim().toUpperCase().match(/^(P|M|GG|G\d?)$/);
+    if (!letter) continue;
+    const m = LETTERS[letter[1]];
+    if (!m) continue;
+    rows.push({ size, manequim: m[0] === m[1] ? `${m[0]}` : `${m[0]}–${m[1]}` });
+  }
+  return rows;
+}
