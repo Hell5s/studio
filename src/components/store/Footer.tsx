@@ -12,6 +12,7 @@ import { useFirestore, useDoc, useMemoFirebase, useFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { FOOTER_LABEL_TO_SLUG } from '@/lib/institucional';
+import { whatsappHref, WHATSAPP_OFICIAL_EXIBICAO } from '@/lib/whatsapp';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -96,22 +97,11 @@ export function Footer() {
     }
   ];
 
-  // Sem WhatsApp cadastrado, "Fale Conosco" leva ao Instagram da loja (antes abria um número de exemplo).
   const handleOpenWhatsApp = () => {
-    const phone = (settings?.whatsapp || '').replace(/\D/g, '');
-    if (phone) {
-      window.open(`https://wa.me/${phone}`, '_blank');
-    } else if (settings?.instagram) {
-      window.open(`https://instagram.com/${settings.instagram.replace('@', '')}`, '_blank');
-    } else if (settings?.contactEmail) {
-      window.location.href = `mailto:${settings.contactEmail}`;
-    }
+    window.open(whatsappHref('Oi! Vim pelo site da Toda Bela e quero ajuda pra escolher meu tamanho 💖', settings?.whatsapp), '_blank');
   };
 
-  const whatsappPhone = (settings?.whatsapp || '').replace(/\D/g, '');
-  const exchangeHref = whatsappPhone
-    ? `https://wa.me/${whatsappPhone.length <= 11 ? '55' + whatsappPhone : whatsappPhone}?text=${encodeURIComponent('Olá! Quero solicitar troca do pedido nº ')}`
-    : null;
+  const exchangeHref = whatsappHref('Olá! Quero solicitar troca do pedido nº ', settings?.whatsapp);
 
   const handleLinkClick = (link: FooterLink) => {
     // Lógica para Páginas Institucionais Reais
@@ -236,16 +226,19 @@ export function Footer() {
               <div className="space-y-6">
                 <h5 className="text-xs font-black uppercase tracking-[0.3em]" style={{ color: accentColor }}>{footer?.contactTitle || 'Contato'}</h5>
                 <div className="space-y-5">
-                  {settings?.whatsapp && (
+                  {(
                     <button onClick={handleOpenWhatsApp} className="flex items-center gap-3 group text-left">
                       <div className="h-8 w-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-all group-hover:bg-white" style={{ color: accentColor }}>
                         <MessageCircle className="h-3.5 w-3.5" />
                       </div>
                       <div>
                         <p className="text-xs text-white/70 uppercase font-black tracking-widest">WhatsApp</p>
-                        <p className="text-sm text-white font-bold">{settings.whatsapp}</p>
+                        <p className="text-sm text-white font-bold">{settings?.whatsapp || WHATSAPP_OFICIAL_EXIBICAO}</p>
                       </div>
                     </button>
+                  )}
+                  {settings?.businessHours && (
+                    <p className="text-xs text-white/70 font-bold">{settings.businessHours}</p>
                   )}
                   {exchangeHref && (
                     <a href={exchangeHref} target="_blank" rel="noopener noreferrer" className="inline-block rounded-full border border-white/40 px-4 py-2 text-xs font-bold uppercase tracking-widest text-white hover:bg-white hover:text-primary transition-colors">

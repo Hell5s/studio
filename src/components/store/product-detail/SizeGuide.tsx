@@ -5,7 +5,7 @@ import { Ruler } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { sizeLabel } from './utils';
 import { extractMeasureLines, isCompleteChart, parseSizeChart } from '@/lib/size-guide';
-import { referenceChart } from '@/lib/size-reference';
+import { referenceChart, sizeEquivalence } from '@/lib/size-reference';
 
 // Guia de medidas da página do produto: tabela montada a partir da descrição quando ela
 // traz as medidas completas; senão, o trecho original com as medidas; e sempre o "como se medir".
@@ -102,5 +102,75 @@ export function SizeGuide({ description, sizes }: { description?: string; sizes?
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+// Medidas abertas na página (sem clique): equivalência de grade + tabela da peça
+// quando a descrição traz as medidas; senão, referência do corpo rotulada como tal.
+export function SizeMeasuresOpen({ description, sizes }: { description?: string; sizes?: string[] }) {
+  const chart = useMemo(() => parseSizeChart(description, sizes), [description, sizes]);
+  const reference = useMemo(() => referenceChart(sizes), [sizes]);
+  const equivalence = useMemo(() => sizeEquivalence(sizes), [sizes]);
+  const desc = description || '';
+  const stretch = /elastano|lastex/i.test(desc) && !/(sem|não|nao)\b[^.;]{0,20}?\b(elastano|lastex)/i.test(desc);
+
+  if (!equivalence.length && !isCompleteChart(chart) && !reference.length) return null;
+  return (
+    <div className="rounded-xl border border-primary/10 bg-secondary/10 p-4 space-y-3">
+      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-primary">
+        <Ruler className="h-4 w-4" /> Medidas e tamanhos
+      </p>
+      {equivalence.length > 0 && (
+        <p className="text-xs text-primary/80">
+          <span className="font-bold">Equivalência:</span>{' '}
+          {equivalence.map(e => `${sizeLabel(e.size)} veste ${e.manequim}`).join(' · ')}
+        </p>
+      )}
+      {isCompleteChart(chart) ? (
+        <div className="overflow-x-auto -mx-1">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="text-xs uppercase tracking-widest text-muted-foreground">
+                <th className="px-2 py-1.5">Tamanho</th>
+                {chart.measures.map(m => <th key={m} className="px-2 py-1.5">{m}</th>)}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-primary/5">
+              {chart.sizes.map(size => (
+                <tr key={size}>
+                  <td className="px-2 py-1.5 font-bold text-primary">{sizeLabel(size)}</td>
+                  {chart.measures.map(m => <td key={m} className="px-2 py-1.5 whitespace-nowrap">{chart.values[size][m]}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="px-2 pt-1 text-xs text-gray-700 italic">Medidas da peça em cm. Compare com uma roupa sua que veste bem.</p>
+        </div>
+      ) : reference.length > 0 && (
+        <div className="overflow-x-auto -mx-1">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="text-xs uppercase tracking-widest text-muted-foreground">
+                <th className="px-2 py-1.5">Tamanho</th><th className="px-2 py-1.5">Busto</th><th className="px-2 py-1.5">Cintura</th><th className="px-2 py-1.5">Quadril</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-primary/5">
+              {reference.map(r => (
+                <tr key={r.size}>
+                  <td className="px-2 py-1.5 font-bold text-primary">{sizeLabel(r.size)}</td>
+                  <td className="px-2 py-1.5 whitespace-nowrap">{r.busto}</td>
+                  <td className="px-2 py-1.5 whitespace-nowrap">{r.cintura}</td>
+                  <td className="px-2 py-1.5 whitespace-nowrap">{r.quadril}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="px-2 pt-1 text-xs text-gray-700 italic">Medidas do corpo (referência), não da peça. Em dúvida, chama no WhatsApp que a gente ajuda.</p>
+        </div>
+      )}
+      {stretch && (
+        <p className="text-xs text-primary/80">Caimento: o tecido tem elasticidade, então a peça acompanha o corpo sem apertar.</p>
+      )}
+    </div>
   );
 }

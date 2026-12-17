@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Minus, Plus, ShoppingBag, Camera, RefreshCw, ShieldCheck, CreditCard } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Camera, RefreshCw, ShieldCheck, CreditCard, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn, getItemImageUrl } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import Image from 'next/image';
-import { useFirestore, useUser, useDoc } from '@/firebase';
+import { useFirestore, useUser, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import {
   Accordion,
@@ -16,7 +16,8 @@ import {
 } from "@/components/ui/accordion";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ProductDescription } from './ProductDescription';
-import { SizeGuide } from './SizeGuide';
+import { SizeGuide, SizeMeasuresOpen } from './SizeGuide';
+import { whatsappHref } from '@/lib/whatsapp';
 import { ProductHeading } from './ProductHeading';
 import { ShippingCalculator } from './ShippingCalculator';
 import { formatBRL, sizeLabel, isSoldOut, isColorSoldOut, isSizeSoldOut } from './utils';
@@ -33,6 +34,8 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
   const { toast } = useToast();
   const { user } = useUser();
   const db = useFirestore();
+  const settingsRef = useMemoFirebase(() => doc(db, 'settings', 'store'), [db]);
+  const { data: storeSettings } = useDoc(settingsRef);
 
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const [sizeError, setSizeError] = useState(false);
@@ -397,6 +400,8 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
         </div>
       </div>
 
+      <SizeMeasuresOpen description={product.description} sizes={product.sizes} />
+
       <div ref={botoesRef} className="space-y-4 pt-4">
         {sizeError && (
           <p role="alert" className="text-sm font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
@@ -438,6 +443,15 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
         <span className="flex items-center gap-1.5"><ShieldCheck className="h-4 w-4" />Compra segura pelo Mercado Pago</span>
         <span className="flex items-center gap-1.5"><CreditCard className="h-4 w-4" />Pix ou cartão em até 10x</span>
       </div>
+
+      <a
+        href={whatsappHref(`Oi! Vim pelo site da Toda Bela e quero ajuda com o tamanho do ${product.name || 'produto que vi'} 💖`, (storeSettings as any)?.whatsapp)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center justify-center gap-2 w-full min-h-[48px] rounded-full border border-[#25D366] text-sm font-bold text-[#128C4B] hover:bg-[#25D366] hover:text-white transition-colors"
+      >
+        <MessageCircle className="h-5 w-5" /> Dúvida de tamanho? Chama no WhatsApp
+      </a>
 
       <ShippingCalculator subtotal={(Number(product.price) || 0) * quantity} />
 
