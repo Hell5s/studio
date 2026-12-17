@@ -89,12 +89,63 @@ export function calcCouponDiscount(coupon: any, subtotal: number): CouponResult 
   }
 
   const value = toNumber(coupon.value);
+  // Cupom gravado com valor zero/negativo (ex.: erro no painel) não é desconto:
+  // sem esta trava, o desconto negativo AUMENTARIA o total cobrado da cliente.
+  if (!(value > 0) || !(subtotal > 0)) {
+    return { valid: false, message: 'Cupom inválido ou inativo.' };
+  }
   const raw = coupon.type === 'percentage' ? subtotal * (value / 100) : value;
-  return { valid: true, discount: Math.min(subtotal, roundMoney(raw)) };
+  return { valid: true, discount: Math.min(subtotal, Math.max(0, roundMoney(raw))) };
+}
+
+// Classificação da resposta de /api/cupons/validar para revalidação: erro
+// transitório (rede, 5xx/408/429, corpo ilegível) NÃO é cupom inválido e
+// não pode remover o desconto já aplicado — só resposta definitiva
+// (HTTP ok com valid:false) remove. Antes, um 500 da rota devolvia
+// {valid:false} e a revalidação apagava o cupom da cliente em silêncio.
+export type CouponValidationOutcome =
+  | { kind: 'valid'; discount: number }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'transient' };
+
+export function classifyCouponValidation(status: number, data: any): CouponValidationOutcome {
+  if (status >= 500 || status === 408 || status === 429) return { kind: 'transient' };
+  if (!data || typeof data.valid !== 'boolean') return { kind: 'transient' };
+  if (data.valid) {
+    const discount = toNumber(data.discount);
+    return discount > 0 ? { kind: 'valid', discount } : { kind: 'transient' };
+  }
+  // 4xx sem ser a resposta definitiva da rota (ex.: subtotal inválido no
+  // pedido) também não prova que o cupom morreu: mantém o desconto e quem
+  // decide de verdade é o servidor na hora de cobrar.
+  if (status !== 200) return { kind: 'transient' };
+  return { kind: 'invalid', message: String(data.message || 'Este cupom não é mais válido.') };
+}
+
+// Teto conjunto cupom + Pix: a soma dos descontos nunca passa do subtotal dos
+// produtos. Sem o teto, cupom de 100% + desconto Pix comia o frete (e podia
+// zerar o total). O cupom entra primeiro; o Pix desconta só o que sobrou do
+// subtotal. Não muda percentual, elegibilidade nem valor de nenhum desconto
+// fora desse caso de sobreposição.
+export function capCombinedDiscounts(
+  subtotal: number,
+  couponDiscount: number,
+  pixDiscount: number,
+): { couponDiscount: number; pixDiscount: number; totalDiscount: number } {
+  const base = Math.max(0, roundMoney(toNumber(subtotal)));
+  const coupon = Math.min(base, Math.max(0, roundMoney(toNumber(couponDiscount))));
+  const pix = Math.min(base - coupon, Math.max(0, roundMoney(toNumber(pixDiscount))));
+  return { couponDiscount: coupon, pixDiscount: pix, totalDiscount: roundMoney(coupon + pix) };
 }
 
 export function calcOrderTotal(subtotal: number, discount: number, shipping: number): number {
-  return Math.max(0, roundMoney(subtotal - discount + shipping));
+  // Desconto (cupom, Pix ou a soma) limitado ao subtotal: nunca come o frete
+  // nem vira acréscimo se vier negativo de algum cadastro errado.
+  const cappedDiscount = Math.min(
+    Math.max(0, toNumber(subtotal)),
+    Math.max(0, toNumber(discount)),
+  );
+  return Math.max(0, roundMoney(toNumber(subtotal) - cappedDiscount + Math.max(0, toNumber(shipping))));
 }
 
 // Desconto no Pix aprovado pelo dono em 16/12/2026: 10% somente nos produtos
