@@ -54,27 +54,44 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
 
-    // Snapshot deste pagamento (valor esperado + cupom DESTE pagamento, validados
-    // no servidor): é contra ele que o webhook compara o valor pago, nunca contra
-    // o couponCode/total mutável do doc. Assim, aplicar/remover cupom depois que o
-    // QR Pix foi gerado (inclusive pagar o QR antigo copiado fora da tela) não
-    // dessincroniza: cada payment id do MP tem o seu snapshot. O pending é gravado
-    // antes de chamar o MP para cobrir webhook que chegue antes da gravação por id
-    // (cartão aprovado na hora); depois do MP, o snapshot é gravado por payment id.
+    // Snapshot deste pagamento (valor esperado + cupom + ITENS DESTE pagamento,
+    // validados/copiados no servidor): é contra ele que o webhook compara o valor
+    // pago e reconcilia o pedido, nunca contra o couponCode/total/items mutáveis
+    // do doc público. Assim, aplicar/remover cupom depois que o QR Pix foi gerado
+    // (inclusive pagar o QR antigo copiado fora da tela) não dessincroniza, e trocar
+    // os itens do doc depois de gerar um Pix barato não faz o pedido pago sair com
+    // itens caros: o webhook restaura os itens do snapshot ao confirmar.
+    // O snapshot mora em ordersPrivate/{orderId} (só admin/servidor, via Admin SDK):
+    // em /orders a dona pode atualizar o pedido pending sem whitelist de campos
+    // (firestore.rules), então snapshot ali seria forjável pela cliente.
+    // O pending é gravado antes de chamar o MP para cobrir webhook que chegue antes
+    // da gravação por id (cartão aprovado na hora); depois do MP, grava por payment id.
     const paymentSnapshot = {
       expectedTotal: computed.total,
+      subtotal: computed.subtotal,
+      shipping: computed.shipping,
       couponCode,
       couponDiscount: computed.discount,
       pixDiscount: computed.pixDiscount,
       paymentMethodId: formData.payment_method_id || null,
+      // Cópia dos itens como estavam no servidor ao gerar este pagamento
+      // (JSON: sem undefined, que o Firestore rejeita).
+      items: JSON.parse(JSON.stringify(Array.isArray(order.items) ? order.items : [])),
       createdAt: new Date(),
     };
+    const privateRef = db.collection('ordersPrivate').doc(orderId);
+    await privateRef.set({
+      pendingPaymentSnapshot: paymentSnapshot,
+      updatedAt: new Date(),
+    }, { merge: true });
 
     await orderRef.update({
-      pendingPaymentSnapshot: paymentSnapshot,
+      // Limpa snapshot legado/forjado no doc público: ele não é mais lido por ninguém.
+      pendingPaymentSnapshot: null,
+      paymentSnapshots: null,
       subtotal: computed.subtotal,
-      // Persiste o cupom usado neste pagamento: o webhook recalcula o total a
-      // partir do documento e precisa enxergar o mesmo cupom.
+      // Persiste o cupom usado neste pagamento no doc (exibição/painel); quem
+      // decide no webhook é o snapshot privado em ordersPrivate.
       couponCode,
       coupon: couponCode
         ? (order.coupon?.code === couponCode ? order.coupon : { code: couponCode })
@@ -175,7 +192,7 @@ export async function POST(request: Request) {
     if (!response.ok) {
       // Sem pagamento criado no MP, o pending não pode virar fallback do webhook
       // para um pagamento antigo de outro valor.
-      await orderRef.update({ pendingPaymentSnapshot: null }).catch(() => {});
+      await privateRef.set({ pendingPaymentSnapshot: null }, { merge: true }).catch(() => {});
       return NextResponse.json({
         message: data.message || 'Erro ao processar pagamento',
         status_detail: data.status_detail || null,
@@ -184,13 +201,20 @@ export async function POST(request: Request) {
       }, { status: response.status });
     }
 
-    // Snapshot por payment id: fecha os dois sentidos (gerar com cupom -> remover
-    // -> pagar QR antigo; gerar sem -> aplicar -> pagar QR antigo cheio), porque o
-    // webhook compara o pago com o esperado DESTE pagamento. Se esta gravação
-    // falhar, o pendingPaymentSnapshot (mesmos valores) cobre o webhook.
+    // Snapshot por payment id em ordersPrivate: fecha os dois sentidos (gerar com
+    // cupom -> remover -> pagar QR antigo; gerar sem -> aplicar -> pagar QR antigo
+    // cheio), porque o webhook compara o pago com o esperado DESTE pagamento e
+    // reconcilia itens/cupom/total dele. Se esta gravação falhar, o
+    // pendingPaymentSnapshot privado (mesmos valores) cobre o webhook.
     if (data?.id) {
-      await orderRef.update({
+      await privateRef.update({
         [`paymentSnapshots.${String(data.id)}`]: paymentSnapshot,
+      }).catch(async () => {
+        // Doc privado ainda não existe (update não cria): cria já com o snapshot.
+        await privateRef.set({
+          paymentSnapshots: { [String(data.id)]: paymentSnapshot },
+          updatedAt: new Date(),
+        }, { merge: true });
       }).catch((e: any) => console.error('Erro ao gravar snapshot do pagamento:', e));
     }
 

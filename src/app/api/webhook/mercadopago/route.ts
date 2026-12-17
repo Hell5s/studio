@@ -23,16 +23,20 @@ async function sendTelegram(text: string) {
   }
 }
 
-// Snapshot gravado por /api/payments na criação do pagamento: valor esperado e
-// cupom DAQUELE payment id. É a fonte da verdade no webhook — o couponCode/total
-// do doc são mutáveis (cupom aplicado/removido depois do QR gerado) e não podem
-// decidir se o valor pago está certo. Fallback: pendingPaymentSnapshot (gravado
-// antes de chamar o MP), só se método bater e tiver sido criado junto deste
-// pagamento (webhook de cartão pode chegar antes da gravação por id).
-function snapshotForPayment(prev: any, payment: any, paymentId: string) {
-  const byId = prev?.paymentSnapshots?.[String(paymentId)];
+// Snapshot gravado por /api/payments na criação do pagamento: valor esperado,
+// cupom e itens DAQUELE payment id. É a fonte da verdade no webhook — o
+// couponCode/total/items do doc público são mutáveis pela dona enquanto pending
+// (firestore.rules sem whitelist) e não podem decidir se o valor pago está certo
+// nem quais itens foram pagos. Por isso o snapshot é lido SÓ de
+// ordersPrivate/{orderId} (admin/servidor via Admin SDK); qualquer
+// paymentSnapshots/pendingPaymentSnapshot no doc público é ignorado (forjável).
+// Fallback: pendingPaymentSnapshot privado (gravado antes de chamar o MP), só se
+// método bater e tiver sido criado junto deste pagamento (webhook de cartão pode
+// chegar antes da gravação por id).
+function snapshotForPayment(priv: any, payment: any, paymentId: string) {
+  const byId = priv?.paymentSnapshots?.[String(paymentId)];
   if (byId && Number(byId.expectedTotal) > 0) return byId;
-  const pending = prev?.pendingPaymentSnapshot;
+  const pending = priv?.pendingPaymentSnapshot;
   if (!pending || !(Number(pending.expectedTotal) > 0)) return null;
   if (pending.paymentMethodId && payment.payment_method_id && pending.paymentMethodId !== payment.payment_method_id) return null;
   const created = pending.createdAt?.toDate ? pending.createdAt.toDate() : new Date(pending.createdAt);
@@ -107,7 +111,8 @@ export async function POST(request: Request) {
         // de aplicar/remover cupom continua batendo com o QR que foi pago, nos
         // dois sentidos. Sem snapshot (pagamento anterior a esta correção),
         // recalcula com os preços do banco como antes.
-        const snapshot = snapshotForPayment(prev, payment, String(dataId));
+        const privSnap = await db.collection('ordersPrivate').doc(orderId).get().catch(() => null);
+        const snapshot = snapshotForPayment(privSnap?.exists ? privSnap.data() : null, payment, String(dataId));
         let amountMismatch: { paid: number; expected: number } | null = null;
         if (newStatus === 'paid') {
           const paid = Number(payment.transaction_amount) || 0;
@@ -126,16 +131,31 @@ export async function POST(request: Request) {
           }
         }
 
+        // Pedido já pago NUNCA regride: vale também quando o segundo pagamento
+        // aprovado vira amount_mismatch (newStatus cai para pending acima) — sem
+        // esta trava o update abaixo sobrescreveria o paid. Refunded continua
+        // alterando (estorno de verdade precisa refletir no pedido).
+        if (prev.status === 'paid' && newStatus !== 'paid' && newStatus !== 'refunded') {
+          console.error('Webhook ignorado: pedido já pago não regride', { orderId, paymentId: dataId, status, amountMismatch });
+          return NextResponse.json({ status: 'ok' });
+        }
+
         await orderRef.update({
           status: newStatus,
           paymentId: String(dataId),
           paymentStatus: amountMismatch ? 'amount_mismatch' : status,
           paymentStatusDetail: payment.status_detail || null,
           paymentAmountMismatch: amountMismatch,
-          // Pago pelo snapshot: reconcilia o doc com o cupom/total realmente
-          // pagos, mesmo que o cupom da tela tenha mudado depois do QR gerado.
+          // Pago pelo snapshot: reconcilia o doc com itens/cupom/total realmente
+          // pagos, mesmo que cupom ou itens da tela/doc tenham mudado depois do
+          // QR gerado (ex.: Pix barato gerado com item barato e itens trocados por
+          // caros antes de pagar — o pago sai com os itens do snapshot).
           ...(newStatus === 'paid' && snapshot ? {
             total: Number(snapshot.expectedTotal),
+            ...(Array.isArray(snapshot.items) && snapshot.items.length ? { items: snapshot.items } : {}),
+            ...(Number(snapshot.subtotal) > 0 ? { subtotal: Number(snapshot.subtotal) } : {}),
+            ...(snapshot.shipping != null && Number.isFinite(Number(snapshot.shipping))
+              ? { 'shipping.price': Number(snapshot.shipping) } : {}),
             couponCode: snapshot.couponCode || null,
             coupon: snapshot.couponCode
               ? (prev.coupon?.code === snapshot.couponCode ? prev.coupon : { code: snapshot.couponCode })
@@ -172,7 +192,7 @@ export async function POST(request: Request) {
             msg += `Pedido #${orderId}\n`;
             msg += `${customerName} — ${formatBRL(snapshot ? Number(snapshot.expectedTotal) : (prev.total || 0))}\n`;
 
-            for (const item of prev.items || []) {
+            for (const item of (snapshot?.items?.length ? snapshot.items : prev.items) || []) {
               const specs = [item.selectedSize, item.selectedColor].filter(Boolean).join(', ');
               msg += `${item.quantity}x ${item.name}${specs ? ` (${specs})` : ''}\n`;
               // Link do fornecedor: é de lá que se compra e se confere se ainda tem.
@@ -198,7 +218,7 @@ export async function POST(request: Request) {
         // 4. Purchase na API de Conversões da Meta (1x por pedido pago)
         if (newStatus === 'paid' && prev.metaPurchaseSent !== true) {
           try {
-            if (await sendPurchaseCapi(orderId, snapshot ? { ...prev, total: Number(snapshot.expectedTotal) } : prev)) await orderRef.update({ metaPurchaseSent: true });
+            if (await sendPurchaseCapi(orderId, snapshot ? { ...prev, total: Number(snapshot.expectedTotal), ...(snapshot.items?.length ? { items: snapshot.items } : {}) } : prev)) await orderRef.update({ metaPurchaseSent: true });
           } catch (capiErr) {
             console.error('Erro ao enviar Purchase para a Meta:', capiErr);
           }
