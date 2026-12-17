@@ -48,10 +48,30 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: computed.problems[0] || 'Valor do pedido inválido.' }, { status: 400 });
     }
     if (Math.abs(Number(formData.transaction_amount) - computed.total) > 0.01) {
+      // Beco sem saída antigo: mandar voltar para a entrega não resolvia,
+      // porque os preços da tela vêm congelados do sessionStorage e voltavam
+      // iguais. O checkout trata o code abaixo recarregando os preços do
+      // banco, mostrando o novo total e pedindo uma nova confirmação.
       return NextResponse.json({
-        message: 'O valor do pedido foi atualizado. Volte para a etapa de entrega e confira o total.',
+        message: 'O valor de um item ou do frete foi atualizado. Confira o novo total na tela e tente pagar de novo; se o valor não mudar, remova o cupom e tente outra vez.',
+        code: 'total_mismatch',
         expectedTotal: computed.total,
       }, { status: 409 });
+    }
+
+    // Parcelas: mesmo teto exibido no Brick (maxInstallments: 10). Sem o teto
+    // no servidor, um installments adulterado (0, negativo, 999) ia direto ao MP.
+    const isPixMethod = formData.payment_method_id === 'pix';
+    const isBoletoMethod = formData.payment_method_id === 'bolbradesco' || formData.payment_method_id === 'pec' || formData.payment_method_id === 'ticket';
+    let installments = 1;
+    if (!isPixMethod && !isBoletoMethod) {
+      installments = Number(formData.installments);
+      if (!Number.isInteger(installments) || installments < 1 || installments > 10) {
+        return NextResponse.json({
+          message: 'Número de parcelas inválido. Escolha de 1 a 10 parcelas e tente de novo.',
+          code: 'invalid_installments',
+        }, { status: 400 });
+      }
     }
 
     // Snapshot deste pagamento (valor esperado + cupom + ITENS DESTE pagamento,
@@ -103,8 +123,8 @@ export async function POST(request: Request) {
       updatedAt: new Date(),
     });
 
-    const isPix = formData.payment_method_id === 'pix';
-    const isBoleto = formData.payment_method_id === 'bolbradesco' || formData.payment_method_id === 'pec' || formData.payment_method_id === 'ticket';
+    const isPix = isPixMethod;
+    const isBoleto = isBoletoMethod;
 
     // Normalização dos dados do pagador para a API do Mercado Pago
     const payerEmail = formData.payer?.email || '';
@@ -166,9 +186,19 @@ export async function POST(request: Request) {
 
     if (!isPix && !isBoleto) {
       paymentPayload.token = formData.token;
-      paymentPayload.installments = Number(formData.installments);
+      paymentPayload.installments = installments;
       paymentPayload.issuer_id = formData.issuer_id;
     }
+
+    // Idempotência estável por tentativa: o checkout gera uma chave por
+    // tentativa de pagamento e REUSA a mesma se a rede cair sem resposta
+    // (retry/duplo clique não cria segundo Pix nem segunda cobrança). A
+    // chave antiga com Date.now() mudava a cada chamada e não protegia nada.
+    // Chave ausente/inválida (cliente antigo): gera uma nova no servidor.
+    const clientKey = String(formData.idempotency_key || '').trim();
+    const idempotencyKey = /^[A-Za-z0-9_-]{8,128}$/.test(clientKey)
+      ? `${orderId}-${clientKey}`
+      : `${orderId}-${crypto.randomUUID()}`;
 
     console.log('==== PAYLOAD ENVIADO AO MP ====');
     console.log(JSON.stringify(paymentPayload, null, 2));
@@ -178,7 +208,7 @@ export async function POST(request: Request) {
       headers: {
         'Authorization': `Bearer ${process.env.MERCADOPAGO_ACCESS_TOKEN}`,
         'Content-Type': 'application/json',
-        'X-Idempotency-Key': `${formData.external_reference}-${Date.now()}`,
+        'X-Idempotency-Key': idempotencyKey,
         ...(formData.device_id && { 'X-meli-session-id': String(formData.device_id) }),
       },
       body: JSON.stringify(paymentPayload),
@@ -193,11 +223,16 @@ export async function POST(request: Request) {
       // Sem pagamento criado no MP, o pending não pode virar fallback do webhook
       // para um pagamento antigo de outro valor.
       await privateRef.set({ pendingPaymentSnapshot: null }, { merge: true }).catch(() => {});
+      // Nunca devolver o texto cru do MP (inglês/código) para a cliente: o
+      // checkout traduz status_detail/cause para pt-BR e, sem tradução, usa
+      // esta mensagem genérica. O detalhe completo fica só no log do servidor.
       return NextResponse.json({
-        message: data.message || 'Erro ao processar pagamento',
+        message: 'Não foi possível processar o pagamento. Confira os dados e tente de novo ou pague com Pix.',
+        code: 'mp_error',
         status_detail: data.status_detail || null,
-        cause: data.cause,
-        error: data
+        cause: Array.isArray(data.cause)
+          ? data.cause.map((c: any) => ({ code: c?.code ?? null }))
+          : null,
       }, { status: response.status });
     }
 
@@ -221,6 +256,9 @@ export async function POST(request: Request) {
     return NextResponse.json(data);
   } catch (error: any) {
     console.error('Payments API Exception:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({
+      message: 'Erro ao processar o pagamento. Tente de novo em instantes ou pague com Pix.',
+      code: 'internal_error',
+    }, { status: 500 });
   }
 }

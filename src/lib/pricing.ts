@@ -89,12 +89,39 @@ export function calcCouponDiscount(coupon: any, subtotal: number): CouponResult 
   }
 
   const value = toNumber(coupon.value);
+  // Cupom gravado com valor zero/negativo (ex.: erro no painel) não é desconto:
+  // sem esta trava, o desconto negativo AUMENTARIA o total cobrado da cliente.
+  if (!(value > 0) || !(subtotal > 0)) {
+    return { valid: false, message: 'Cupom inválido ou inativo.' };
+  }
   const raw = coupon.type === 'percentage' ? subtotal * (value / 100) : value;
-  return { valid: true, discount: Math.min(subtotal, roundMoney(raw)) };
+  return { valid: true, discount: Math.min(subtotal, Math.max(0, roundMoney(raw))) };
+}
+
+// Teto conjunto cupom + Pix: a soma dos descontos nunca passa do subtotal dos
+// produtos. Sem o teto, cupom de 100% + desconto Pix comia o frete (e podia
+// zerar o total). O cupom entra primeiro; o Pix desconta só o que sobrou do
+// subtotal. Não muda percentual, elegibilidade nem valor de nenhum desconto
+// fora desse caso de sobreposição.
+export function capCombinedDiscounts(
+  subtotal: number,
+  couponDiscount: number,
+  pixDiscount: number,
+): { couponDiscount: number; pixDiscount: number; totalDiscount: number } {
+  const base = Math.max(0, roundMoney(toNumber(subtotal)));
+  const coupon = Math.min(base, Math.max(0, roundMoney(toNumber(couponDiscount))));
+  const pix = Math.min(base - coupon, Math.max(0, roundMoney(toNumber(pixDiscount))));
+  return { couponDiscount: coupon, pixDiscount: pix, totalDiscount: roundMoney(coupon + pix) };
 }
 
 export function calcOrderTotal(subtotal: number, discount: number, shipping: number): number {
-  return Math.max(0, roundMoney(subtotal - discount + shipping));
+  // Desconto (cupom, Pix ou a soma) limitado ao subtotal: nunca come o frete
+  // nem vira acréscimo se vier negativo de algum cadastro errado.
+  const cappedDiscount = Math.min(
+    Math.max(0, toNumber(subtotal)),
+    Math.max(0, toNumber(discount)),
+  );
+  return Math.max(0, roundMoney(toNumber(subtotal) - cappedDiscount + Math.max(0, toNumber(shipping))));
 }
 
 // Desconto no Pix aprovado pelo dono em 16/12/2026: 10% somente nos produtos
