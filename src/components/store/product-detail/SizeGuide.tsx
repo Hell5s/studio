@@ -7,6 +7,27 @@ import { sizeLabel } from './utils';
 import { extractMeasureLines, isCompleteChart, parseSizeChart } from '@/lib/size-guide';
 import { referenceChart, sizeEquivalence } from '@/lib/size-reference';
 
+// Linhas de medidas empilhadas por tamanho: cada medida com seu rótulo, quebrando
+// só nos espaços. Sem colunas estreitas, nada corta nem rola de lado em nenhuma largura.
+function MeasureRows({ rows }: { rows: { size: string; items: [string, string][] }[] }) {
+  return (
+    <div className="divide-y divide-primary/5">
+      {rows.map(row => (
+        <div key={row.size} className="flex gap-3 py-2 text-xs">
+          <span className="w-10 shrink-0 font-bold text-primary">{sizeLabel(row.size)}</span>
+          <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-primary/80">
+            {row.items.map(([label, value]) => (
+              <span key={label} className="max-w-full break-words">
+                <span className="font-bold uppercase tracking-wide text-muted-foreground">{label}</span> {value}
+              </span>
+            ))}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // Guia de medidas da página do produto: tabela montada a partir da descrição quando ela
 // traz as medidas completas; senão, o trecho original com as medidas; e sempre o "como se medir".
 export function SizeGuide({ description, sizes }: { description?: string; sizes?: string[] }) {
@@ -35,25 +56,10 @@ export function SizeGuide({ description, sizes }: { description?: string; sizes?
           </DialogDescription>
 
           {isCompleteChart(chart) ? (
-            <div className="overflow-x-auto -mx-2">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="text-xs uppercase tracking-widest text-muted-foreground">
-                    <th className="px-2 py-2">Tamanho</th>
-                    {chart.measures.map(m => <th key={m} className="px-2 py-2">{m}</th>)}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-primary/5">
-                  {chart.sizes.map(size => (
-                    <tr key={size}>
-                      <td className="px-2 py-2 font-bold text-primary">{sizeLabel(size)}</td>
-                      {chart.measures.map(m => <td key={m} className="px-2 py-2 whitespace-nowrap">{chart.values[size][m]}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div>
+              <MeasureRows rows={chart.sizes.map(size => ({ size, items: chart.measures.map(m => [m, chart.values[size][m]] as [string, string]) }))} />
               {chart.sizes.some(s => Object.values(chart.values[s]).some(v => v.includes(' a '))) && (
-                <p className="px-2 pt-2 text-sm text-gray-700 italic">Quando aparecem dois números, o primeiro é a medida da peça sem esticar e o segundo, esticada.</p>
+                <p className="pt-2 text-sm text-gray-700 italic">Quando aparecem dois números, o primeiro é a medida da peça sem esticar e o segundo, esticada.</p>
               )}
             </div>
           ) : excerpt.length > 0 ? (
@@ -67,26 +73,10 @@ export function SizeGuide({ description, sizes }: { description?: string; sizes?
           )}
 
           {!isCompleteChart(chart) && reference.length > 0 && (
-            <div className="overflow-x-auto -mx-2">
-              <p className="px-2 pb-2 text-xs font-bold uppercase tracking-widest text-accent">Medidas do corpo (referência)</p>
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="text-xs uppercase tracking-widest text-muted-foreground">
-                    <th className="px-2 py-2">Tamanho</th><th className="px-2 py-2">Busto</th><th className="px-2 py-2">Cintura</th><th className="px-2 py-2">Quadril</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-primary/5">
-                  {reference.map(r => (
-                    <tr key={r.size}>
-                      <td className="px-2 py-2 font-bold text-primary">{sizeLabel(r.size)}</td>
-                      <td className="px-2 py-2 whitespace-nowrap">{r.busto}</td>
-                      <td className="px-2 py-2 whitespace-nowrap">{r.cintura}</td>
-                      <td className="px-2 py-2 whitespace-nowrap">{r.quadril}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="px-2 pt-2 text-sm text-gray-700 italic">Medidas do corpo, não da peça. A modelagem pode variar; em dúvida, fale com a gente antes de comprar.</p>
+            <div>
+              <p className="pb-1 text-xs font-bold uppercase tracking-widest text-accent">Medidas do corpo (referência)</p>
+              <MeasureRows rows={reference.map(r => ({ size: r.size, items: [['Busto', r.busto], ['Cintura', r.cintura], ['Quadril', r.quadril]] as [string, string][] }))} />
+              <p className="pt-2 text-sm text-gray-700 italic">Medidas do corpo, não da peça. A modelagem pode variar; em dúvida, fale com a gente antes de comprar.</p>
             </div>
           )}
 
@@ -127,45 +117,14 @@ export function SizeMeasuresOpen({ description, sizes }: { description?: string;
         </p>
       )}
       {isCompleteChart(chart) ? (
-        <div className="overflow-x-auto -mx-1">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="text-xs uppercase tracking-widest text-muted-foreground">
-                <th className="px-2 py-1.5">Tamanho</th>
-                {chart.measures.map(m => <th key={m} className="px-2 py-1.5">{m}</th>)}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-primary/5">
-              {chart.sizes.map(size => (
-                <tr key={size}>
-                  <td className="px-2 py-1.5 font-bold text-primary">{sizeLabel(size)}</td>
-                  {chart.measures.map(m => <td key={m} className="px-2 py-1.5 whitespace-nowrap">{chart.values[size][m]}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="px-2 pt-1 text-xs text-gray-700 italic">Medidas da peça em cm. Compare com uma roupa sua que veste bem.</p>
+        <div>
+          <MeasureRows rows={chart.sizes.map(size => ({ size, items: chart.measures.map(m => [m, chart.values[size][m]] as [string, string]) }))} />
+          <p className="pt-1 text-xs text-gray-700 italic">Medidas da peça em cm. Compare com uma roupa sua que veste bem.</p>
         </div>
       ) : reference.length > 0 && (
-        <div className="overflow-x-auto -mx-1">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="text-xs uppercase tracking-widest text-muted-foreground">
-                <th className="px-2 py-1.5">Tamanho</th><th className="px-2 py-1.5">Busto</th><th className="px-2 py-1.5">Cintura</th><th className="px-2 py-1.5">Quadril</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-primary/5">
-              {reference.map(r => (
-                <tr key={r.size}>
-                  <td className="px-2 py-1.5 font-bold text-primary">{sizeLabel(r.size)}</td>
-                  <td className="px-2 py-1.5 whitespace-nowrap">{r.busto}</td>
-                  <td className="px-2 py-1.5 whitespace-nowrap">{r.cintura}</td>
-                  <td className="px-2 py-1.5 whitespace-nowrap">{r.quadril}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="px-2 pt-1 text-xs text-gray-700 italic">Medidas do corpo (referência), não da peça. Em dúvida, chama no WhatsApp que a gente ajuda.</p>
+        <div>
+          <MeasureRows rows={reference.map(r => ({ size: r.size, items: [['Busto', r.busto], ['Cintura', r.cintura], ['Quadril', r.quadril]] as [string, string][] }))} />
+          <p className="pt-1 text-xs text-gray-700 italic">Medidas do corpo (referência), não da peça. Em dúvida, chama no WhatsApp que a gente ajuda.</p>
         </div>
       )}
       {stretch && (
