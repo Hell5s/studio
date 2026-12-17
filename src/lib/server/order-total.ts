@@ -1,5 +1,6 @@
 import {
   calcCouponDiscount,
+  capCombinedDiscounts,
   calcOrderTotal,
   calcPixDiscount,
   calcShippingPrice,
@@ -80,14 +81,16 @@ export async function computeOrderTotal(db: any, order: any, paymentMethodId?: s
     if (result.valid) discount = result.discount;
   }
 
-  const pixDiscount = paymentMethodId === 'pix' ? calcPixDiscount(pricedItems) : 0;
+  const rawPixDiscount = paymentMethodId === 'pix' ? calcPixDiscount(pricedItems) : 0;
+  // Teto conjunto: cupom + Pix nunca passam do subtotal (não comem o frete).
+  const capped = capCombinedDiscounts(subtotal, discount, rawPixDiscount);
 
   return {
     subtotal,
-    discount,
-    pixDiscount,
+    discount: capped.couponDiscount,
+    pixDiscount: capped.pixDiscount,
     shipping: shipping ?? 0,
-    total: calcOrderTotal(subtotal, discount + pixDiscount, shipping ?? 0),
+    total: calcOrderTotal(subtotal, capped.totalDiscount, shipping ?? 0),
     problems,
     couponValid,
   };

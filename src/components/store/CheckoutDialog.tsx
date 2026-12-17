@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useUser, useAuth, useFirestore, useDoc, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
-import { calcPixDiscount, deliveryEstimateText, toNumber } from '@/lib/pricing';
+import { calcPixDiscount, capCombinedDiscounts, classifyCouponValidation, deliveryEstimateText, toNumber } from '@/lib/pricing';
 import { GoogleAuthProvider, signInWithPopup, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { trackEvent } from '@/lib/metaPixel';
 import { Button } from '@/components/ui/button';
@@ -63,11 +63,18 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: couponInput, subtotal: total }),
       });
-      const data = await res.json();
-      if (data.valid) { setCoupon(data); setCouponInput(''); }
-      else setCouponError(data.message || 'Cupom inválido.');
+      const data = await res.json().catch(() => null);
+      const outcome = classifyCouponValidation(res.status, data);
+      if (outcome.kind === 'valid') {
+        setCoupon({ ...data, discount: capCombinedDiscounts(total, outcome.discount, 0).couponDiscount });
+        setCouponInput('');
+      } else if (outcome.kind === 'invalid') {
+        setCouponError(outcome.message || 'Cupom inválido.');
+      } else {
+        setCouponError('Não foi possível validar o cupom agora. Tente de novo.');
+      }
     } catch {
-      setCouponError('Erro ao validar cupom.');
+      setCouponError('Não foi possível validar o cupom agora. Tente de novo.');
     } finally {
       setCouponLoading(false);
     }
@@ -77,15 +84,28 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
   useEffect(() => {
     if (!coupon) return;
     if (total <= 0) { setCoupon(null); return; }
+    let cancelled = false;
     fetch('/api/cupons/validar', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: coupon.code, subtotal: total }),
-    }).then(r => r.json()).then(d => setCoupon(d.valid ? d : null)).catch(() => {});
+    }).then(async (r) => {
+      const d = await r.json().catch(() => null);
+      if (cancelled) return;
+      const outcome = classifyCouponValidation(r.status, d);
+      // Erro transitório mantém o desconto; só inválido definitivo remove.
+      if (outcome.kind === 'valid') {
+        setCoupon({ ...d, discount: capCombinedDiscounts(total, outcome.discount, 0).couponDiscount });
+      } else if (outcome.kind === 'invalid') {
+        setCoupon(null);
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [total]);
 
-  const discount = coupon?.discount || 0;
+  // Desconto exibido/embutido sempre com teto do subtotal atual.
+  const discount = capCombinedDiscounts(total, coupon?.discount || 0, 0).couponDiscount;
   const payable = Math.max(0, total - discount);
   // Economia no Pix (10% só nos produtos elegíveis): aplicada no checkout ao
   // escolher Pix; aqui é só aviso, o total da sacola não muda.
@@ -130,7 +150,7 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
 
   const goToCheckout = () => {
     sessionStorage.setItem('checkout_items', JSON.stringify(cartItems));
-    if (coupon) sessionStorage.setItem('checkout_coupon', JSON.stringify(coupon));
+    if (coupon) sessionStorage.setItem('checkout_coupon', JSON.stringify({ ...coupon, discount }));
     else sessionStorage.removeItem('checkout_coupon');
     onOpenChange(false);
     router.push('/checkout');

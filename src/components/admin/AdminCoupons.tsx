@@ -32,11 +32,23 @@ export function AdminCoupons() {
       toast({ title: "Preencha os campos", variant: "destructive" });
       return;
     }
+    // Valor zero/negativo viraria desconto negativo (aumenta o total da
+    // cliente); percentual acima de 100 e pedido mínimo negativo idem.
+    const value = parseFloat(String(formData.value).replace(',', '.'));
+    const minOrder = formData.minOrder ? parseFloat(String(formData.minOrder).replace(',', '.')) : null;
+    if (!Number.isFinite(value) || value <= 0 || (formData.type === 'percentage' && value > 100)) {
+      toast({ title: "Valor do cupom inválido", description: "Informe um valor maior que zero (percentual até 100%).", variant: "destructive" });
+      return;
+    }
+    if (minOrder !== null && (!Number.isFinite(minOrder) || minOrder < 0)) {
+      toast({ title: "Pedido mínimo inválido", description: "Informe um valor igual ou maior que zero.", variant: "destructive" });
+      return;
+    }
     addDocumentNonBlocking(collection(db, 'coupons'), {
       code: formData.code.trim().toUpperCase(),
-      value: parseFloat(formData.value),
+      value,
       type: formData.type,
-      minOrder: formData.minOrder ? parseFloat(formData.minOrder) : null,
+      minOrder,
       expiresAt: formData.expiresAt || null,
       active: true,
       usedCount: 0,
@@ -91,6 +103,8 @@ export function AdminCoupons() {
             <label className="text-[10px] font-bold uppercase text-accent tracking-widest ml-2">Valor</label>
             <Input 
               type="number" 
+              min="0.01"
+              step="any"
               placeholder="10" 
               className="h-14 rounded-full px-6 bg-secondary/20 border-none"
               value={formData.value} 
@@ -117,6 +131,8 @@ export function AdminCoupons() {
               <DollarSign className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-primary/30" />
               <Input 
                 type="number" 
+                min="0"
+                step="any"
                 placeholder="Opcional" 
                 className="h-14 rounded-full pl-11 pr-6 bg-secondary/20 border-none"
                 value={formData.minOrder} 

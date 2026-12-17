@@ -157,8 +157,9 @@ export async function POST(request: Request) {
             ...(snapshot.shipping != null && Number.isFinite(Number(snapshot.shipping))
               ? { 'shipping.price': Number(snapshot.shipping) } : {}),
             couponCode: snapshot.couponCode || null,
+            // coupon.discount embutido com o teto do snapshot, nunca o cru do doc.
             coupon: snapshot.couponCode
-              ? (prev.coupon?.code === snapshot.couponCode ? prev.coupon : { code: snapshot.couponCode })
+              ? { ...(prev.coupon?.code === snapshot.couponCode ? prev.coupon : {}), code: snapshot.couponCode, discount: Number(snapshot.couponDiscount) || 0 }
               : null,
             couponDiscount: Number(snapshot.couponDiscount) || 0,
             pixDiscount: Number(snapshot.pixDiscount) || 0,
