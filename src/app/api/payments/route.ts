@@ -166,7 +166,8 @@ export async function POST(request: Request) {
 
     if (!isPix && !isBoleto) {
       paymentPayload.token = formData.token;
-      paymentPayload.installments = Number(formData.installments);
+      // Débito/à vista pode vir sem installments do Brick: nunca mandar NaN ao MP.
+    paymentPayload.installments = Number(formData.installments) >= 1 ? Number(formData.installments) : 1;
       paymentPayload.issuer_id = formData.issuer_id;
     }
 

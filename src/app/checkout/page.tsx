@@ -1233,6 +1233,7 @@ function CheckoutContent() {
                           <p className="text-[13px] text-primary/80">
                             Parcele em até <strong>10x de {formatPrice(totalGeral / 10)}</strong> no cartão de crédito.
                             As opções de parcelas aparecem no formulário abaixo ao preencher os dados do cartão.
+                            Cartão de débito? Pague no <strong>Pix</strong> acima — sai da mesma conta, à vista e aprova na hora.
                           </p>
                           <div className="flex flex-wrap gap-1.5">
                             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
@@ -1260,9 +1261,12 @@ function CheckoutContent() {
                             initialization={paymentInitialization}
                             customization={{
                               paymentMethods: {
+                                minInstallments: 1,
                                 maxInstallments: 10,
+                                // Só crédito no Brick: débito virtual (ex.: Caixa) caía no seletor de
+                                // parcelas vazio e travava a cliente (17/12/2026). Débito = à vista,
+                                // coberto pelo Pix com aprovação na hora.
                                 creditCard: paymentMethod === 'cartao' ? 'all' : undefined,
-                                debitCard: paymentMethod === 'cartao' ? 'all' : undefined,
                                 ticket: paymentMethod === 'boleto' ? (['bolbradesco'] as any) : undefined,
                               },
                               visual: {
