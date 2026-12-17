@@ -173,6 +173,18 @@ function CheckoutContent() {
   // O couponCode também vai no corpo do pagamento (handlePaymentSubmit/Pix) como
   // garantia contra corrida entre esta gravação e o clique em pagar.
   const syncCouponToOrder = (coupon: any) => {
+    // Pedido confirmado: cupom não mexe mais no doc (não sobrescreve pedido pago).
+    if (isPaymentConfirmed) return;
+    if (pixData) {
+      // QR Pix já gerado: NÃO sincronizar o cupom novo no doc — o QR antigo
+      // (inclusive copiado fora da tela) vale pelo snapshot do pagamento no
+      // servidor. Limpa o QR da tela para forçar gerar um novo já com o cupom
+      // atual; /api/payments persiste esse cupom ao criar o novo pagamento.
+      setPixData(null);
+      sessionStorage.removeItem('pix_data');
+      toast({ title: 'Cupom atualizado', description: 'Gere um novo QR Code Pix para pagar com o novo total.' });
+      return;
+    }
     if (!currentOrderId) return;
     const pix = paymentMethod === 'pix' ? calcPixDiscount(sessionItems) : 0;
     setDoc(doc(db, 'orders', currentOrderId), {
@@ -449,7 +461,7 @@ function CheckoutContent() {
   };
 
   const handleApplyCoupon = async () => {
-    if (!couponInput.trim()) return;
+    if (isPaymentConfirmed || !couponInput.trim()) return;
     setCouponLoading(true);
     setCouponError('');
     try {
@@ -481,6 +493,7 @@ function CheckoutContent() {
   }, [totalGeral, paymentMethod, currentStep]);
 
   const handleRemoveCoupon = () => {
+    if (isPaymentConfirmed) return;
     setAppliedCoupon(null);
     syncCouponToOrder(null);
   };
@@ -1406,8 +1419,9 @@ function CheckoutContent() {
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                           <span className="text-[12px] font-black text-emerald-700 uppercase tracking-tight">CUPOM {appliedCoupon.code}</span>
                        </div>
-                       <button 
+                       <button
                         onClick={handleRemoveCoupon}
+                        disabled={isPaymentConfirmed}
                         className="text-[12px] font-bold uppercase text-primary/70 hover:text-primary transition-colors flex items-center gap-1"
                        >
                          Remover <X className="h-3 w-3" />
@@ -1424,7 +1438,7 @@ function CheckoutContent() {
                         />
                         <Button 
                           onClick={handleApplyCoupon}
-                          disabled={couponLoading || !couponInput.trim()}
+                          disabled={couponLoading || isPaymentConfirmed || !couponInput.trim()}
                           variant="outline"
                           className="h-10 px-4 rounded-xl border-primary text-primary font-bold uppercase text-[12px] tracking-widest hover:bg-primary hover:text-white transition-all"
                         >

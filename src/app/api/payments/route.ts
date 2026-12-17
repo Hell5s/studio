@@ -54,7 +54,24 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
 
+    // Snapshot deste pagamento (valor esperado + cupom DESTE pagamento, validados
+    // no servidor): é contra ele que o webhook compara o valor pago, nunca contra
+    // o couponCode/total mutável do doc. Assim, aplicar/remover cupom depois que o
+    // QR Pix foi gerado (inclusive pagar o QR antigo copiado fora da tela) não
+    // dessincroniza: cada payment id do MP tem o seu snapshot. O pending é gravado
+    // antes de chamar o MP para cobrir webhook que chegue antes da gravação por id
+    // (cartão aprovado na hora); depois do MP, o snapshot é gravado por payment id.
+    const paymentSnapshot = {
+      expectedTotal: computed.total,
+      couponCode,
+      couponDiscount: computed.discount,
+      pixDiscount: computed.pixDiscount,
+      paymentMethodId: formData.payment_method_id || null,
+      createdAt: new Date(),
+    };
+
     await orderRef.update({
+      pendingPaymentSnapshot: paymentSnapshot,
       subtotal: computed.subtotal,
       // Persiste o cupom usado neste pagamento: o webhook recalcula o total a
       // partir do documento e precisa enxergar o mesmo cupom.
@@ -156,12 +173,25 @@ export async function POST(request: Request) {
     console.log(JSON.stringify(data, null, 2));
 
     if (!response.ok) {
+      // Sem pagamento criado no MP, o pending não pode virar fallback do webhook
+      // para um pagamento antigo de outro valor.
+      await orderRef.update({ pendingPaymentSnapshot: null }).catch(() => {});
       return NextResponse.json({
         message: data.message || 'Erro ao processar pagamento',
         status_detail: data.status_detail || null,
         cause: data.cause,
         error: data
       }, { status: response.status });
+    }
+
+    // Snapshot por payment id: fecha os dois sentidos (gerar com cupom -> remover
+    // -> pagar QR antigo; gerar sem -> aplicar -> pagar QR antigo cheio), porque o
+    // webhook compara o pago com o esperado DESTE pagamento. Se esta gravação
+    // falhar, o pendingPaymentSnapshot (mesmos valores) cobre o webhook.
+    if (data?.id) {
+      await orderRef.update({
+        [`paymentSnapshots.${String(data.id)}`]: paymentSnapshot,
+      }).catch((e: any) => console.error('Erro ao gravar snapshot do pagamento:', e));
     }
 
     return NextResponse.json(data);

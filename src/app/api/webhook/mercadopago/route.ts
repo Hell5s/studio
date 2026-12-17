@@ -23,6 +23,24 @@ async function sendTelegram(text: string) {
   }
 }
 
+// Snapshot gravado por /api/payments na criação do pagamento: valor esperado e
+// cupom DAQUELE payment id. É a fonte da verdade no webhook — o couponCode/total
+// do doc são mutáveis (cupom aplicado/removido depois do QR gerado) e não podem
+// decidir se o valor pago está certo. Fallback: pendingPaymentSnapshot (gravado
+// antes de chamar o MP), só se método bater e tiver sido criado junto deste
+// pagamento (webhook de cartão pode chegar antes da gravação por id).
+function snapshotForPayment(prev: any, payment: any, paymentId: string) {
+  const byId = prev?.paymentSnapshots?.[String(paymentId)];
+  if (byId && Number(byId.expectedTotal) > 0) return byId;
+  const pending = prev?.pendingPaymentSnapshot;
+  if (!pending || !(Number(pending.expectedTotal) > 0)) return null;
+  if (pending.paymentMethodId && payment.payment_method_id && pending.paymentMethodId !== payment.payment_method_id) return null;
+  const created = pending.createdAt?.toDate ? pending.createdAt.toDate() : new Date(pending.createdAt);
+  const paymentCreated = payment.date_created ? new Date(payment.date_created) : null;
+  if (paymentCreated && !Number.isNaN(created.getTime()) && Math.abs(paymentCreated.getTime() - created.getTime()) > 5 * 60 * 1000) return null;
+  return pending;
+}
+
 const formatBRL = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
 
 export async function POST(request: Request) {
@@ -77,15 +95,34 @@ export async function POST(request: Request) {
         if (status === 'in_process') newStatus = 'pending';
         if (status === 'refunded') newStatus = 'refunded';
 
-        // Pagamento aprovado só vira "pago" se o valor pago cobrir o valor real do pedido,
-        // recalculado aqui com os preços do banco (não com o que veio do navegador).
+        // Pedido já pago não volta para pending por webhook de outra tentativa
+        // (ex.: cartão recusado depois do Pix pago) nem é sobrescrito.
+        if (prev.status === 'paid' && newStatus !== 'paid' && newStatus !== 'refunded') {
+          return NextResponse.json({ status: 'ok' });
+        }
+
+        // Pagamento aprovado só vira "pago" se o valor pago cobrir o esperado.
+        // Esperado = snapshot DESTE pagamento (valor + cupom validados no servidor
+        // em /api/payments), não o cupom mutável do doc: pagar o QR antigo depois
+        // de aplicar/remover cupom continua batendo com o QR que foi pago, nos
+        // dois sentidos. Sem snapshot (pagamento anterior a esta correção),
+        // recalcula com os preços do banco como antes.
+        const snapshot = snapshotForPayment(prev, payment, String(dataId));
         let amountMismatch: { paid: number; expected: number } | null = null;
         if (newStatus === 'paid') {
-          const computed = await computeOrderTotal(db, prev, payment.payment_method_id);
           const paid = Number(payment.transaction_amount) || 0;
-          if (computed.problems.length || paid + 0.01 < computed.total) {
-            amountMismatch = { paid, expected: computed.total };
-            newStatus = 'pending';
+          if (snapshot) {
+            const expected = Number(snapshot.expectedTotal);
+            if (paid + 0.01 < expected) {
+              amountMismatch = { paid, expected };
+              newStatus = 'pending';
+            }
+          } else {
+            const computed = await computeOrderTotal(db, prev, payment.payment_method_id);
+            if (computed.problems.length || paid + 0.01 < computed.total) {
+              amountMismatch = { paid, expected: computed.total };
+              newStatus = 'pending';
+            }
           }
         }
 
@@ -95,6 +132,17 @@ export async function POST(request: Request) {
           paymentStatus: amountMismatch ? 'amount_mismatch' : status,
           paymentStatusDetail: payment.status_detail || null,
           paymentAmountMismatch: amountMismatch,
+          // Pago pelo snapshot: reconcilia o doc com o cupom/total realmente
+          // pagos, mesmo que o cupom da tela tenha mudado depois do QR gerado.
+          ...(newStatus === 'paid' && snapshot ? {
+            total: Number(snapshot.expectedTotal),
+            couponCode: snapshot.couponCode || null,
+            coupon: snapshot.couponCode
+              ? (prev.coupon?.code === snapshot.couponCode ? prev.coupon : { code: snapshot.couponCode })
+              : null,
+            couponDiscount: Number(snapshot.couponDiscount) || 0,
+            pixDiscount: Number(snapshot.pixDiscount) || 0,
+          } : {}),
           updatedAt: new Date(),
         });
 
@@ -122,7 +170,7 @@ export async function POST(request: Request) {
 
             let msg = `💰 Nova venda!\n`;
             msg += `Pedido #${orderId}\n`;
-            msg += `${customerName} — ${formatBRL(prev.total || 0)}\n`;
+            msg += `${customerName} — ${formatBRL(snapshot ? Number(snapshot.expectedTotal) : (prev.total || 0))}\n`;
 
             for (const item of prev.items || []) {
               const specs = [item.selectedSize, item.selectedColor].filter(Boolean).join(', ');
@@ -150,7 +198,7 @@ export async function POST(request: Request) {
         // 4. Purchase na API de Conversões da Meta (1x por pedido pago)
         if (newStatus === 'paid' && prev.metaPurchaseSent !== true) {
           try {
-            if (await sendPurchaseCapi(orderId, prev)) await orderRef.update({ metaPurchaseSent: true });
+            if (await sendPurchaseCapi(orderId, snapshot ? { ...prev, total: Number(snapshot.expectedTotal) } : prev)) await orderRef.update({ metaPurchaseSent: true });
           } catch (capiErr) {
             console.error('Erro ao enviar Purchase para a Meta:', capiErr);
           }
