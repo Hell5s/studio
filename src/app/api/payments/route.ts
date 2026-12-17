@@ -44,8 +44,16 @@ export async function POST(request: Request) {
         code: 'coupon_invalid',
       }, { status: 400 });
     }
-    if (computed.problems.length || computed.total <= 0) {
-      return NextResponse.json({ message: computed.problems[0] || 'Valor do pedido inválido.' }, { status: 400 });
+    if (computed.problems.length) {
+      return NextResponse.json({ message: computed.problems[0], code: 'order_problem' }, { status: 400 });
+    }
+    if (computed.total <= 0) {
+      // Cupom de 100% + frete grátis: o MP não cobra R$ 0. Mensagem acionável
+      // em vez de "valor inválido" em loop (a tela também trava antes).
+      return NextResponse.json({
+        message: 'O cupom zerou o total do pedido e não há valor para cobrar. Remova o cupom para pagar normalmente ou fale com a gente no WhatsApp para concluir sem pagamento.',
+        code: 'zero_total',
+      }, { status: 400 });
     }
     if (Math.abs(Number(formData.transaction_amount) - computed.total) > 0.01) {
       // Beco sem saída antigo: mandar voltar para a entrega não resolvia,
@@ -220,17 +228,26 @@ export async function POST(request: Request) {
     console.log(JSON.stringify(data, null, 2));
 
     if (!response.ok) {
-      // Sem pagamento criado no MP, o pending não pode virar fallback do webhook
-      // para um pagamento antigo de outro valor.
-      await privateRef.set({ pendingPaymentSnapshot: null }, { merge: true }).catch(() => {});
+      // 5xx/408/429 do MP = resultado DESCONHECIDO: o pagamento pode ter sido
+      // criado. Não limpa o pending (o webhook pode precisar dele) e o código
+      // avisa o checkout para MANTER a chave de idempotência — o retry com a
+      // mesma chave devolve o pagamento original, sem segunda cobrança.
+      const unknownResult = response.status >= 500 || response.status === 408 || response.status === 429;
+      if (!unknownResult) {
+        // Recusa definitiva: sem pagamento criado no MP, o pending não pode
+        // virar fallback do webhook para um pagamento antigo de outro valor.
+        await privateRef.set({ pendingPaymentSnapshot: null }, { merge: true }).catch(() => {});
+      }
       // Nunca devolver o texto cru do MP (inglês/código) para a cliente: o
       // checkout traduz status_detail/cause para pt-BR e, sem tradução, usa
       // esta mensagem genérica. O detalhe completo fica só no log do servidor.
       return NextResponse.json({
-        message: 'Não foi possível processar o pagamento. Confira os dados e tente de novo ou pague com Pix.',
-        code: 'mp_error',
-        status_detail: data.status_detail || null,
-        cause: Array.isArray(data.cause)
+        message: unknownResult
+          ? 'Não foi possível confirmar o pagamento agora. Toque em pagar de novo — não gera cobrança duplicada.'
+          : 'Não foi possível processar o pagamento. Confira os dados e tente de novo ou pague com Pix.',
+        code: unknownResult ? 'mp_unknown_result' : 'mp_error',
+        status_detail: unknownResult ? null : (data.status_detail || null),
+        cause: !unknownResult && Array.isArray(data.cause)
           ? data.cause.map((c: any) => ({ code: c?.code ?? null }))
           : null,
       }, { status: response.status });
@@ -256,8 +273,11 @@ export async function POST(request: Request) {
     return NextResponse.json(data);
   } catch (error: any) {
     console.error('Payments API Exception:', error);
+    // 500 = resultado desconhecido para o checkout (a exceção pode ter vindo
+    // depois de o MP criar o pagamento): ele mantém a chave de idempotência
+    // e o retry não duplica. Nunca devolver error.message cru.
     return NextResponse.json({
-      message: 'Erro ao processar o pagamento. Tente de novo em instantes ou pague com Pix.',
+      message: 'Não foi possível confirmar o pagamento agora. Toque em pagar de novo — não gera cobrança duplicada.',
       code: 'internal_error',
     }, { status: 500 });
   }
