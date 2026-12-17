@@ -27,7 +27,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Este pedido não está mais aguardando pagamento.' }, { status: 409 });
     }
 
-    const computed = await computeOrderTotal(db, order, formData.payment_method_id);
+    // Cupom aplicado/removido já na etapa de pagamento: o checkout manda o
+    // couponCode atual (null = removido) e ele vale para este pagamento, depois
+    // de validado no banco pelo computeOrderTotal — nunca pelo valor do cliente.
+    // Sem o campo (clientes antigos), vale o couponCode já salvo no pedido.
+    const hasCouponCode = Object.prototype.hasOwnProperty.call(formData, 'couponCode');
+    const couponCode = hasCouponCode
+      ? (String(formData.couponCode || '').trim().toUpperCase().slice(0, 64) || null)
+      : (order.couponCode || null);
+    const effectiveOrder = { ...order, couponCode };
+
+    const computed = await computeOrderTotal(db, effectiveOrder, formData.payment_method_id);
+    if (couponCode && !computed.couponValid) {
+      return NextResponse.json({
+        message: 'Este cupom não é mais válido para este pedido. Remova o cupom e tente de novo.',
+        code: 'coupon_invalid',
+      }, { status: 400 });
+    }
     if (computed.problems.length || computed.total <= 0) {
       return NextResponse.json({ message: computed.problems[0] || 'Valor do pedido inválido.' }, { status: 400 });
     }
@@ -40,6 +56,12 @@ export async function POST(request: Request) {
 
     await orderRef.update({
       subtotal: computed.subtotal,
+      // Persiste o cupom usado neste pagamento: o webhook recalcula o total a
+      // partir do documento e precisa enxergar o mesmo cupom.
+      couponCode,
+      coupon: couponCode
+        ? (order.coupon?.code === couponCode ? order.coupon : { code: couponCode })
+        : null,
       couponDiscount: computed.discount,
       pixDiscount: computed.pixDiscount,
       'shipping.price': computed.shipping,
@@ -134,10 +156,11 @@ export async function POST(request: Request) {
     console.log(JSON.stringify(data, null, 2));
 
     if (!response.ok) {
-      return NextResponse.json({ 
+      return NextResponse.json({
         message: data.message || 'Erro ao processar pagamento',
+        status_detail: data.status_detail || null,
         cause: data.cause,
-        error: data 
+        error: data
       }, { status: response.status });
     }
 

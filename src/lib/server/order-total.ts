@@ -15,6 +15,9 @@ export type OrderTotal = {
   shipping: number;
   total: number;
   problems: string[];
+  // false só quando há couponCode e ele não vale mais (inativo/expirado/mínimo).
+  // Quem cobra decide o que fazer; o webhook ignora e segue comparando valores.
+  couponValid: boolean;
 };
 
 // Recalcula o valor do pedido só com dados do banco (preço do produto, frete e cupom),
@@ -65,6 +68,7 @@ export async function computeOrderTotal(db: any, order: any, paymentMethodId?: s
   if (shipping === null) problems.push('Frete não pôde ser calculado (UF ou opção de envio inválida).');
 
   let discount = 0;
+  let couponValid = true;
   if (order?.couponCode) {
     const couponSnap = await db.collection('coupons')
       .where('code', '==', String(order.couponCode).trim().toUpperCase())
@@ -72,6 +76,7 @@ export async function computeOrderTotal(db: any, order: any, paymentMethodId?: s
       .limit(1)
       .get();
     const result = calcCouponDiscount(couponSnap.empty ? null : couponSnap.docs[0].data(), subtotal);
+    couponValid = result.valid;
     if (result.valid) discount = result.discount;
   }
 
@@ -84,5 +89,6 @@ export async function computeOrderTotal(db: any, order: any, paymentMethodId?: s
     shipping: shipping ?? 0,
     total: calcOrderTotal(subtotal, discount + pixDiscount, shipping ?? 0),
     problems,
+    couponValid,
   };
 }
