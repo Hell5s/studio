@@ -43,6 +43,40 @@ import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
 
 type Step = 'identificacao' | 'entrega' | 'pagamento';
 
+// Mensagens claras em pt-BR para as recusas do Mercado Pago (status_detail/cause),
+// em vez de mostrar o código ou o texto em inglês que a API devolve.
+const MP_STATUS_DETAIL_MESSAGES: Record<string, string> = {
+  cc_rejected_insufficient_amount: 'Saldo ou limite insuficiente neste cartão. Tente outro cartão ou pague com Pix.',
+  cc_rejected_bad_filled_card_number: 'Confira o número do cartão e tente de novo.',
+  cc_rejected_bad_filled_date: 'Confira a data de validade do cartão e tente de novo.',
+  cc_rejected_bad_filled_security_code: 'Confira o código de segurança (CVV) do cartão e tente de novo.',
+  cc_rejected_bad_filled_other: 'Confira os dados do cartão e tente de novo.',
+  cc_rejected_call_for_authorize: 'O banco pediu uma autorização para esta compra. Ligue para o banco ou tente outro cartão.',
+  cc_rejected_card_disabled: 'Este cartão está bloqueado ou desativado. Ligue para o banco ou tente outro cartão.',
+  cc_rejected_duplicated_payment: 'Este pagamento já foi feito. Se não reconhece, fale com a gente antes de pagar de novo.',
+  cc_rejected_high_risk: 'O pagamento foi recusado por segurança. Tente outro cartão ou pague com Pix (aprovação na hora).',
+  cc_rejected_max_attempts: 'Limite de tentativas neste cartão atingido. Tente outro cartão ou pague com Pix.',
+  cc_rejected_blacklist: 'Este cartão não pôde ser usado nesta compra. Tente outro cartão ou pague com Pix.',
+  cc_rejected_card_type_not_allowed: 'Este tipo de cartão não é aceito nesta compra. Tente outro cartão ou pague com Pix.',
+  cc_rejected_invalid_installments: 'O número de parcelas escolhido não é aceito neste cartão. Escolha outra opção de parcelas.',
+  cc_rejected_other_reason: 'O banco recusou o pagamento. Tente outro cartão ou pague com Pix (aprovação na hora).',
+  pending_contingency: 'O pagamento está sendo processado pelo banco. Aguarde alguns minutos antes de tentar de novo.',
+  pending_review_manual: 'O pagamento está em análise pelo Mercado Pago. Aguarde a confirmação antes de tentar de novo.',
+};
+
+function mpErrorMessage(result: any): string | null {
+  const detail = result?.status_detail || result?.error?.status_detail;
+  if (detail && MP_STATUS_DETAIL_MESSAGES[detail]) return MP_STATUS_DETAIL_MESSAGES[detail];
+  const causes = result?.cause || result?.error?.cause;
+  if (Array.isArray(causes)) {
+    for (const cause of causes) {
+      const code = String(cause?.code || '');
+      if (MP_STATUS_DETAIL_MESSAGES[code]) return MP_STATUS_DETAIL_MESSAGES[code];
+    }
+  }
+  return null;
+}
+
 function CheckoutContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -133,6 +167,37 @@ function CheckoutContent() {
     document.body.appendChild(s);
   }, []);
 
+  // Cupom aplicado/removido já na etapa de pagamento precisa ir para o documento
+  // do pedido: é dele que o servidor recalcula o total em /api/payments. Sem isso
+  // o total da tela (com cupom) diverge do recalculado (sem cupom) e volta 409.
+  // O couponCode também vai no corpo do pagamento (handlePaymentSubmit/Pix) como
+  // garantia contra corrida entre esta gravação e o clique em pagar.
+  const syncCouponToOrder = (coupon: any) => {
+    // Pedido confirmado: cupom não mexe mais no doc (não sobrescreve pedido pago).
+    if (isPaymentConfirmed) return;
+    if (pixData) {
+      // QR Pix já gerado: NÃO sincronizar o cupom novo no doc — o QR antigo
+      // (inclusive copiado fora da tela) vale pelo snapshot do pagamento no
+      // servidor. Limpa o QR da tela para forçar gerar um novo já com o cupom
+      // atual; /api/payments persiste esse cupom ao criar o novo pagamento.
+      setPixData(null);
+      sessionStorage.removeItem('pix_data');
+      toast({ title: 'Cupom atualizado', description: 'Gere um novo QR Code Pix para pagar com o novo total.' });
+      return;
+    }
+    if (!currentOrderId) return;
+    const pix = paymentMethod === 'pix' ? calcPixDiscount(sessionItems) : 0;
+    setDoc(doc(db, 'orders', currentOrderId), {
+      couponCode: coupon?.code || null,
+      couponDiscount: coupon?.discount || 0,
+      coupon: coupon ? { ...coupon } : null,
+      total: calcOrderTotal(subtotal, (coupon?.discount || 0) + pix, shippingPrice ?? 0),
+      updatedAt: serverTimestamp(),
+    }, { merge: true }).catch((e) => {
+      console.error('Erro ao sincronizar cupom no pedido:', e);
+    });
+  };
+
   // Re-validar cupom se o subtotal mudar
   useEffect(() => {
     if (appliedCoupon && subtotal > 0) {
@@ -146,6 +211,7 @@ function CheckoutContent() {
           const data = await res.json();
           if (!data.valid) {
             setAppliedCoupon(null);
+            syncCouponToOrder(null);
             toast({ 
               title: "Cupom removido", 
               description: data.message || "As condições do pedido mudaram e o cupom não é mais válido.",
@@ -154,6 +220,7 @@ function CheckoutContent() {
           } else {
             // Atualiza apenas o valor do desconto calculado
             setAppliedCoupon(data);
+            syncCouponToOrder(data);
           }
         } catch (e) {
           console.error("Erro ao revalidar cupom");
@@ -394,7 +461,7 @@ function CheckoutContent() {
   };
 
   const handleApplyCoupon = async () => {
-    if (!couponInput.trim()) return;
+    if (isPaymentConfirmed || !couponInput.trim()) return;
     setCouponLoading(true);
     setCouponError('');
     try {
@@ -406,6 +473,7 @@ function CheckoutContent() {
       const data = await res.json();
       if (data.valid) {
         setAppliedCoupon(data);
+        syncCouponToOrder(data);
         setCouponInput('');
         toast({ title: "Cupom aplicado!" });
       } else {
@@ -416,6 +484,18 @@ function CheckoutContent() {
     } finally {
       setCouponLoading(false);
     }
+  };
+
+  // Total ou método mudou (ex.: cupom aplicado/removido no pagamento): o Brick
+  // remonta pela key com o novo amount; até o onReady, mostra o carregamento.
+  useEffect(() => {
+    if (currentStep === 'pagamento' && paymentMethod !== 'pix') setIsBrickReady(false);
+  }, [totalGeral, paymentMethod, currentStep]);
+
+  const handleRemoveCoupon = () => {
+    if (isPaymentConfirmed) return;
+    setAppliedCoupon(null);
+    syncCouponToOrder(null);
   };
 
   // CPF já informado na identificação vai pré-preenchido (editável) no documento
@@ -545,6 +625,7 @@ function CheckoutContent() {
           formData: {
             ...formData,
             transaction_amount: totalGeral,
+            couponCode: appliedCoupon?.code || null,
             external_reference: currentOrderId,
             description: `Pedido Toda Bela #${currentOrderId}`,
             device_id: (window as any).MP_DEVICE_SESSION_ID,
@@ -569,7 +650,9 @@ function CheckoutContent() {
 
       const paymentResult = await response.json();
 
-      if (!response.ok) throw new Error(paymentResult.message || 'Erro ao processar pagamento');
+      if (!response.ok) {
+        throw new Error(mpErrorMessage(paymentResult) || paymentResult.message || 'Não foi possível processar o pagamento. Tente de novo ou pague com Pix.');
+      }
 
       if (paymentResult.status === 'approved') {
         savePurchase(currentOrderId, totalGeral);
@@ -601,7 +684,7 @@ function CheckoutContent() {
           router.push('/pedido-pendente');
         }
       } else {
-        toast({ title: "Cartão recusado pelo banco", description: "Seu pedido continua reservado. Pague com Pix (aprovação na hora) ou tente outro cartão.", variant: "destructive" });
+        toast({ title: "Pagamento não aprovado", description: mpErrorMessage(paymentResult) || "Seu pedido continua reservado. Pague com Pix (aprovação na hora) ou tente outro cartão.", variant: "destructive" });
       }
     } catch (error: any) {
       console.error('Payment Error:', error);
@@ -621,6 +704,7 @@ function CheckoutContent() {
           formData: {
             payment_method_id: 'pix',
             transaction_amount: totalGeral,
+            couponCode: appliedCoupon?.code || null,
             external_reference: currentOrderId,
             description: `Pedido Toda Bela #${currentOrderId}`,
             device_id: (window as any).MP_DEVICE_SESSION_ID,
@@ -1172,6 +1256,7 @@ function CheckoutContent() {
                             </div>
                           )}
                           <Payment
+                            key={`brick-${paymentMethod}-${totalGeral}`}
                             initialization={paymentInitialization}
                             customization={{
                               paymentMethods: {
@@ -1195,6 +1280,14 @@ function CheckoutContent() {
                             }}
                             onSubmit={handlePaymentSubmit}
                             onReady={() => setIsBrickReady(true)}
+                            onError={(error: any) => {
+                              console.error('Erro no Brick do Mercado Pago:', error);
+                              toast({
+                                title: "Erro no formulário de pagamento",
+                                description: mpErrorMessage(error) || "Não foi possível carregar o formulário do cartão. Confira sua conexão, recarregue a página ou pague com Pix.",
+                                variant: "destructive",
+                              });
+                            }}
                           />
                           <div className="pt-4">{trustSeals}</div>
                         </div>
@@ -1326,8 +1419,9 @@ function CheckoutContent() {
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                           <span className="text-[12px] font-black text-emerald-700 uppercase tracking-tight">CUPOM {appliedCoupon.code}</span>
                        </div>
-                       <button 
-                        onClick={() => setAppliedCoupon(null)}
+                       <button
+                        onClick={handleRemoveCoupon}
+                        disabled={isPaymentConfirmed}
                         className="text-[12px] font-bold uppercase text-primary/70 hover:text-primary transition-colors flex items-center gap-1"
                        >
                          Remover <X className="h-3 w-3" />
@@ -1344,7 +1438,7 @@ function CheckoutContent() {
                         />
                         <Button 
                           onClick={handleApplyCoupon}
-                          disabled={couponLoading || !couponInput.trim()}
+                          disabled={couponLoading || isPaymentConfirmed || !couponInput.trim()}
                           variant="outline"
                           className="h-10 px-4 rounded-xl border-primary text-primary font-bold uppercase text-[12px] tracking-widest hover:bg-primary hover:text-white transition-all"
                         >

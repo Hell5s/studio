@@ -27,7 +27,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Este pedido não está mais aguardando pagamento.' }, { status: 409 });
     }
 
-    const computed = await computeOrderTotal(db, order, formData.payment_method_id);
+    // Cupom aplicado/removido já na etapa de pagamento: o checkout manda o
+    // couponCode atual (null = removido) e ele vale para este pagamento, depois
+    // de validado no banco pelo computeOrderTotal — nunca pelo valor do cliente.
+    // Sem o campo (clientes antigos), vale o couponCode já salvo no pedido.
+    const hasCouponCode = Object.prototype.hasOwnProperty.call(formData, 'couponCode');
+    const couponCode = hasCouponCode
+      ? (String(formData.couponCode || '').trim().toUpperCase().slice(0, 64) || null)
+      : (order.couponCode || null);
+    const effectiveOrder = { ...order, couponCode };
+
+    const computed = await computeOrderTotal(db, effectiveOrder, formData.payment_method_id);
+    if (couponCode && !computed.couponValid) {
+      return NextResponse.json({
+        message: 'Este cupom não é mais válido para este pedido. Remova o cupom e tente de novo.',
+        code: 'coupon_invalid',
+      }, { status: 400 });
+    }
     if (computed.problems.length || computed.total <= 0) {
       return NextResponse.json({ message: computed.problems[0] || 'Valor do pedido inválido.' }, { status: 400 });
     }
@@ -38,8 +54,48 @@ export async function POST(request: Request) {
       }, { status: 409 });
     }
 
-    await orderRef.update({
+    // Snapshot deste pagamento (valor esperado + cupom + ITENS DESTE pagamento,
+    // validados/copiados no servidor): é contra ele que o webhook compara o valor
+    // pago e reconcilia o pedido, nunca contra o couponCode/total/items mutáveis
+    // do doc público. Assim, aplicar/remover cupom depois que o QR Pix foi gerado
+    // (inclusive pagar o QR antigo copiado fora da tela) não dessincroniza, e trocar
+    // os itens do doc depois de gerar um Pix barato não faz o pedido pago sair com
+    // itens caros: o webhook restaura os itens do snapshot ao confirmar.
+    // O snapshot mora em ordersPrivate/{orderId} (só admin/servidor, via Admin SDK):
+    // em /orders a dona pode atualizar o pedido pending sem whitelist de campos
+    // (firestore.rules), então snapshot ali seria forjável pela cliente.
+    // O pending é gravado antes de chamar o MP para cobrir webhook que chegue antes
+    // da gravação por id (cartão aprovado na hora); depois do MP, grava por payment id.
+    const paymentSnapshot = {
+      expectedTotal: computed.total,
       subtotal: computed.subtotal,
+      shipping: computed.shipping,
+      couponCode,
+      couponDiscount: computed.discount,
+      pixDiscount: computed.pixDiscount,
+      paymentMethodId: formData.payment_method_id || null,
+      // Cópia dos itens como estavam no servidor ao gerar este pagamento
+      // (JSON: sem undefined, que o Firestore rejeita).
+      items: JSON.parse(JSON.stringify(Array.isArray(order.items) ? order.items : [])),
+      createdAt: new Date(),
+    };
+    const privateRef = db.collection('ordersPrivate').doc(orderId);
+    await privateRef.set({
+      pendingPaymentSnapshot: paymentSnapshot,
+      updatedAt: new Date(),
+    }, { merge: true });
+
+    await orderRef.update({
+      // Limpa snapshot legado/forjado no doc público: ele não é mais lido por ninguém.
+      pendingPaymentSnapshot: null,
+      paymentSnapshots: null,
+      subtotal: computed.subtotal,
+      // Persiste o cupom usado neste pagamento no doc (exibição/painel); quem
+      // decide no webhook é o snapshot privado em ordersPrivate.
+      couponCode,
+      coupon: couponCode
+        ? (order.coupon?.code === couponCode ? order.coupon : { code: couponCode })
+        : null,
       couponDiscount: computed.discount,
       pixDiscount: computed.pixDiscount,
       'shipping.price': computed.shipping,
@@ -134,11 +190,32 @@ export async function POST(request: Request) {
     console.log(JSON.stringify(data, null, 2));
 
     if (!response.ok) {
-      return NextResponse.json({ 
+      // Sem pagamento criado no MP, o pending não pode virar fallback do webhook
+      // para um pagamento antigo de outro valor.
+      await privateRef.set({ pendingPaymentSnapshot: null }, { merge: true }).catch(() => {});
+      return NextResponse.json({
         message: data.message || 'Erro ao processar pagamento',
+        status_detail: data.status_detail || null,
         cause: data.cause,
-        error: data 
+        error: data
       }, { status: response.status });
+    }
+
+    // Snapshot por payment id em ordersPrivate: fecha os dois sentidos (gerar com
+    // cupom -> remover -> pagar QR antigo; gerar sem -> aplicar -> pagar QR antigo
+    // cheio), porque o webhook compara o pago com o esperado DESTE pagamento e
+    // reconcilia itens/cupom/total dele. Se esta gravação falhar, o
+    // pendingPaymentSnapshot privado (mesmos valores) cobre o webhook.
+    if (data?.id) {
+      await privateRef.update({
+        [`paymentSnapshots.${String(data.id)}`]: paymentSnapshot,
+      }).catch(async () => {
+        // Doc privado ainda não existe (update não cria): cria já com o snapshot.
+        await privateRef.set({
+          paymentSnapshots: { [String(data.id)]: paymentSnapshot },
+          updatedAt: new Date(),
+        }, { merge: true });
+      }).catch((e: any) => console.error('Erro ao gravar snapshot do pagamento:', e));
     }
 
     return NextResponse.json(data);
