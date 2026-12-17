@@ -7,6 +7,7 @@ import { CartProvider } from '@/contexts/CartContext';
 import { MetaPixel } from '@/components/store/MetaPixel';
 import { CookieBanner } from '@/components/store/CookieBanner';
 import { WhatsAppFloat } from '@/components/store/WhatsAppFloat';
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/seo';
 
 const inter = Inter({ subsets: ['latin'], weight: ['300', '400', '500', '600', '700'], display: 'swap', variable: '--font-inter' });
 
@@ -15,8 +16,41 @@ const montserrat = Montserrat({ subsets: ['latin'], weight: ['500', '600'], disp
 const playfair = Cormorant_Garamond({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'], display: 'swap', variable: '--font-playfair' });
 
 export const metadata: Metadata = {
-  title: 'Toda Bela | Moda Feminina Moderna',
-  description: 'Descubra looks modernos e elegantes para todas as ocasiões na Toda Bela.',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  keywords: ['moda plus size', 'roupa plus size feminina', 'vestido plus size', 'macaquinho plus size', 'Toda Bela'],
+  robots: { index: true, follow: true },
+  openGraph: {
+    type: 'website',
+    locale: 'pt_BR',
+    siteName: SITE_NAME,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
+  },
+  twitter: { card: 'summary_large_image', title: SITE_TITLE, description: SITE_DESCRIPTION },
+};
+
+const storeJsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      sameAs: ['https://www.instagram.com/usetodabelaofc'],
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_URL}/#website`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      inLanguage: 'pt-BR',
+      publisher: { '@id': `${SITE_URL}/#organization` },
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -35,6 +69,7 @@ export default function RootLayout({
         className="font-sans antialiased bg-[#FFF9F7] text-[#2A1F22]" 
         style={{ overflowX: 'hidden' }}
       >
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(storeJsonLd).replace(/</g, '\\u003c') }} />
         <FirebaseClientProvider>
           <CartProvider>
             {children}
