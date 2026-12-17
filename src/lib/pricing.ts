@@ -98,6 +98,30 @@ export function calcCouponDiscount(coupon: any, subtotal: number): CouponResult 
   return { valid: true, discount: Math.min(subtotal, Math.max(0, roundMoney(raw))) };
 }
 
+// Classificação da resposta de /api/cupons/validar para revalidação: erro
+// transitório (rede, 5xx/408/429, corpo ilegível) NÃO é cupom inválido e
+// não pode remover o desconto já aplicado — só resposta definitiva
+// (HTTP ok com valid:false) remove. Antes, um 500 da rota devolvia
+// {valid:false} e a revalidação apagava o cupom da cliente em silêncio.
+export type CouponValidationOutcome =
+  | { kind: 'valid'; discount: number }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'transient' };
+
+export function classifyCouponValidation(status: number, data: any): CouponValidationOutcome {
+  if (status >= 500 || status === 408 || status === 429) return { kind: 'transient' };
+  if (!data || typeof data.valid !== 'boolean') return { kind: 'transient' };
+  if (data.valid) {
+    const discount = toNumber(data.discount);
+    return discount > 0 ? { kind: 'valid', discount } : { kind: 'transient' };
+  }
+  // 4xx sem ser a resposta definitiva da rota (ex.: subtotal inválido no
+  // pedido) também não prova que o cupom morreu: mantém o desconto e quem
+  // decide de verdade é o servidor na hora de cobrar.
+  if (status !== 200) return { kind: 'transient' };
+  return { kind: 'invalid', message: String(data.message || 'Este cupom não é mais válido.') };
+}
+
 // Teto conjunto cupom + Pix: a soma dos descontos nunca passa do subtotal dos
 // produtos. Sem o teto, cupom de 100% + desconto Pix comia o frete (e podia
 // zerar o total). O cupom entra primeiro; o Pix desconta só o que sobrou do

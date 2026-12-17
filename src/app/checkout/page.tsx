@@ -36,7 +36,16 @@ import { GoogleAuthProvider, signInWithPopup, signInAnonymously, createUserWithE
 import Link from 'next/link';
 import { LogoMark } from '@/components/store/LogoMark';
 import { cn, getItemImageUrl } from '@/lib/utils';
-import { calcOrderTotal, calcPixDiscount, calcShippingPrice, capCombinedDiscounts, CEP_STORAGE_KEY, deliveryEstimateText, findShippingOption, generateOrderId, isValidUf, toNumber } from '@/lib/pricing';
+import { calcOrderTotal, calcPixDiscount, calcShippingPrice, capCombinedDiscounts, CEP_STORAGE_KEY, classifyCouponValidation, deliveryEstimateText, findShippingOption, generateOrderId, isValidUf, toNumber } from '@/lib/pricing';
+import {
+  buildPaymentAttemptSignature,
+  CHECKOUT_ORDER_STORAGE_KEY,
+  clearPaymentAttempt as clearStoredPaymentAttempt,
+  itemsFingerprint,
+  loadPaymentAttempt,
+  markPaymentAttemptUnknown,
+  preparePaymentAttempt,
+} from '@/lib/payment-idempotency';
 import { trackEvent } from '@/lib/metaPixel';
 import { PRIVATE_PRODUCT_FIELDS } from '@/lib/product-private';
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
@@ -92,7 +101,7 @@ function checkoutErrorMessage(error: any, fallback: string): string {
 }
 // Mensagem do servidor só entra na tela se for de um código conhecido nosso
 // (todas em pt-BR) ou erro 4xx nosso sem código; 5xx/desconhecido vira genérica.
-const KNOWN_SERVER_CODES = new Set(['total_mismatch', 'coupon_invalid', 'invalid_installments', 'mp_error', 'mp_unknown_result', 'internal_error', 'order_problem', 'zero_total']);
+const KNOWN_SERVER_CODES = new Set(['total_mismatch', 'coupon_invalid', 'invalid_installments', 'mp_error', 'mp_unknown_result', 'internal_error', 'order_problem', 'zero_total', 'payment_attempt_unknown', 'payment_in_progress', 'order_not_pending']);
 function serverErrorMessage(result: any, status: number, fallback: string): string {
   const translated = mpErrorMessage(result);
   if (translated) return translated;
@@ -159,11 +168,54 @@ function CheckoutContent() {
   // confirmar de novo, NÃO regravar status/createdAt (rebaixaria pedido pago
   // para pending e trocaria a data de criação).
   const orderSavedRef = useRef(false);
-  // Chave de idempotência da tentativa de pagamento atual: reusada se a rede
-  // cair sem resposta OU se o servidor responder 5xx/408/429 (resultado
-  // desconhecido: a cobrança pode ter sido criada). Só é descartada em
-  // resposta definitiva (aprovação, recusa, QR gerado, erro 4xx).
-  const paymentAttemptRef = useRef<{ signature: string; key: string } | null>(null);
+  // Trava síncrona de processamento: o estado isProcessing só reflete no
+  // próximo render, então clique duplo rápido (remover dois itens, pagar e
+  // remover, aplicar cupom pagando) passava pela guarda de estado. O ref
+  // fecha na hora; o estado continua mandando na UI.
+  const isProcessingRef = useRef(false);
+  const setProcessing = (value: boolean) => {
+    isProcessingRef.current = value;
+    setIsProcessing(value);
+  };
+  // Fila serializada de gravações no doc do pedido: sync de item, de cupom
+  // e de preço executam um de cada vez, na ordem pedida, lendo o estado
+  // mais recente na execução — sem isso, remoções concorrentes e a
+  // revalidação de cupom sobrescreviam o doc fora de ordem e dessincronizavam
+  // tela x pedido x total cobrado.
+  const orderSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const enqueueOrderSync = (task: () => Promise<void>): Promise<void> => {
+    const run = orderSyncQueueRef.current.then(task, task);
+    // A fila nunca morre por erro de uma gravação; quem chamou recebe o erro.
+    orderSyncQueueRef.current = run.catch(() => {});
+    return run;
+  };
+  // Só a revalidação de cupom mais recente pode aplicar resultado; resposta
+  // de subtotal velho chegando depois é descartada.
+  const couponRevalidateSeqRef = useRef(0);
+  // Tentativa de pagamento atual (a chave em si vive persistida em
+  // localStorage por pedido — ver preparePaymentAttempt — para sobreviver
+  // a reload/outra aba). Só é descartada em resposta definitiva.
+  const currentAttemptRef = useRef<{ orderId: string; key: string; wasUnknown: boolean } | null>(null);
+  // Estado mais recente para as gravações enfileiradas lerem na execução,
+  // não o closure do render em que foram pedidas. Atualizado a cada render
+  // logo após o cálculo dos totais.
+  const latestRef = useRef<any>({
+    sessionItems: [], appliedCoupon: null, paymentMethod: 'pix', pixData: null,
+    isPaymentConfirmed: false, currentOrderId: null, entregaState: '',
+    selectedShippingId: null, shippingSettings: null, shippingPrice: null, subtotal: 0,
+  });
+  // Limpa tentativa persistida + pedido salvo para restauração (resultado
+  // definitivo: aprovado, QR gerado, pedido já pago/cancelado).
+  const clearAttemptAndStoredOrder = (orderId: string | null) => {
+    try {
+      clearStoredPaymentAttempt(localStorage, orderId);
+      const raw = localStorage.getItem(CHECKOUT_ORDER_STORAGE_KEY);
+      if (raw && JSON.parse(raw)?.orderId === orderId) {
+        localStorage.removeItem(CHECKOUT_ORDER_STORAGE_KEY);
+      }
+    } catch {}
+    if (currentAttemptRef.current?.orderId === orderId) currentAttemptRef.current = null;
+  };
 
   // Form States
   const [identificacao, setIdentificacao] = useState({
@@ -213,10 +265,14 @@ function CheckoutContent() {
   // o total da tela (com cupom) diverge do recalculado (sem cupom) e volta 409.
   // O couponCode também vai no corpo do pagamento (handlePaymentSubmit/Pix) como
   // garantia contra corrida entre esta gravação e o clique em pagar.
+  // A gravação entra na fila serializada e lê o estado mais recente na
+  // execução: revalidação de cupom concorrendo com remoção de item não
+  // sobrescreve o doc com subtotal/total velhos.
   const syncCouponToOrder = (coupon: any) => {
+    const latest = latestRef.current;
     // Pedido confirmado: cupom não mexe mais no doc (não sobrescreve pedido pago).
-    if (isPaymentConfirmed) return;
-    if (pixData) {
+    if (latest.isPaymentConfirmed) return;
+    if (latest.pixData) {
       // QR Pix já gerado: NÃO sincronizar o cupom novo no doc — o QR antigo
       // (inclusive copiado fora da tela) vale pelo snapshot do pagamento no
       // servidor. Limpa o QR da tela para forçar gerar um novo já com o cupom
@@ -226,56 +282,87 @@ function CheckoutContent() {
       toast({ title: 'Cupom atualizado', description: 'Gere um novo QR Code Pix para pagar com o novo total.' });
       return;
     }
-    if (!currentOrderId) return;
-    const pix = paymentMethod === 'pix' ? calcPixDiscount(sessionItems) : 0;
-    const capped = capCombinedDiscounts(subtotal, coupon?.discount || 0, pix);
-    // Frete recalculado na hora (não o estado, que pode estar um render atrás
-    // quando o subtotal muda ao remover item e cruza o limite de frete grátis).
-    const freshShipping = calcShippingPrice(
-      shippingSettings, findShippingOption(shippingSettings, selectedShippingId), entrega.state, subtotal,
-    ) ?? shippingPrice ?? 0;
-    setDoc(doc(db, 'orders', currentOrderId), {
-      couponCode: coupon?.code || null,
-      couponDiscount: capped.couponDiscount,
-      coupon: coupon ? { ...coupon } : null,
-      subtotal,
-      total: calcOrderTotal(subtotal, capped.totalDiscount, freshShipping),
-      updatedAt: serverTimestamp(),
-    }, { merge: true }).catch((e) => {
+    if (!latest.currentOrderId) return;
+    enqueueOrderSync(async () => {
+      const cur = latestRef.current;
+      if (cur.isPaymentConfirmed || cur.pixData || !cur.currentOrderId) return;
+      const items = cur.sessionItems;
+      const curSubtotal = items.reduce((acc: number, it: any) => acc + ((it.price || 0) * (it.quantity || 1)), 0);
+      const pix = cur.paymentMethod === 'pix' ? calcPixDiscount(items) : 0;
+      const capped = capCombinedDiscounts(curSubtotal, coupon?.discount || 0, pix);
+      // Frete recalculado na hora (não o estado, que pode estar um render atrás
+      // quando o subtotal muda ao remover item e cruza o limite de frete grátis).
+      const freshShipping = calcShippingPrice(
+        cur.shippingSettings, findShippingOption(cur.shippingSettings, cur.selectedShippingId), cur.entregaState, curSubtotal,
+      ) ?? cur.shippingPrice ?? 0;
+      await setDoc(doc(db, 'orders', cur.currentOrderId), {
+        couponCode: coupon?.code || null,
+        couponDiscount: capped.couponDiscount,
+        // coupon.discount embutido sempre com teto (subtotal atual).
+        coupon: coupon ? { ...coupon, discount: capped.couponDiscount } : null,
+        subtotal: curSubtotal,
+        total: calcOrderTotal(curSubtotal, capped.totalDiscount, freshShipping),
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+    }).catch((e) => {
       console.error('Erro ao sincronizar cupom no pedido:', e);
     });
+  };
+
+  // Revalidação de cupom serializada por sequência: só a mais recente aplica
+  // resultado, e erro transitório (rede/5xx) NÃO remove o desconto — só
+  // cupom definitivamente inválido remove, com aviso.
+  const revalidateCoupon = async (code: string, requestedSubtotal: number, invalidMessage: string) => {
+    const seq = ++couponRevalidateSeqRef.current;
+    try {
+      const res = await fetch('/api/cupons/validar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotal: requestedSubtotal })
+      });
+      const data = await res.json().catch(() => null);
+      if (seq !== couponRevalidateSeqRef.current) return; // resposta velha
+      const latest = latestRef.current;
+      // Subtotal/cupom mudaram desde o pedido: outra revalidação (ou a
+      // remoção) já cuida; aplicar esta dessincronizaria o desconto.
+      if (Math.abs(latest.subtotal - requestedSubtotal) > 0.01) return;
+      if (!latest.appliedCoupon || latest.appliedCoupon.code !== code) return;
+      if (latest.pixData || latest.isPaymentConfirmed) return;
+      const outcome = classifyCouponValidation(res.status, data);
+      if (outcome.kind === 'transient') {
+        console.error('Erro transitório ao revalidar cupom; desconto mantido');
+        return;
+      }
+      if (outcome.kind === 'invalid') {
+        setAppliedCoupon(null);
+        sessionStorage.removeItem('checkout_coupon');
+        syncCouponToOrder(null);
+        toast({
+          title: "Cupom removido",
+          description: outcome.message || invalidMessage,
+          variant: "destructive"
+        });
+        return;
+      }
+      const cappedDiscount = capCombinedDiscounts(requestedSubtotal, outcome.discount, 0).couponDiscount;
+      if (Math.abs(cappedDiscount - (latest.appliedCoupon.discount || 0)) > 0.01) {
+        const updatedCoupon = { ...data, discount: cappedDiscount };
+        setAppliedCoupon(updatedCoupon);
+        sessionStorage.setItem('checkout_coupon', JSON.stringify(updatedCoupon));
+        syncCouponToOrder(updatedCoupon);
+      }
+    } catch (e) {
+      // Rede caiu: mantém o cupom; o servidor valida de verdade ao cobrar.
+      console.error("Erro ao revalidar cupom; desconto mantido");
+    }
   };
 
   // Re-validar cupom se o subtotal mudar
   useEffect(() => {
     if (appliedCoupon && subtotal > 0) {
-      const revalidate = async () => {
-        try {
-          const res = await fetch('/api/cupons/validar', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: appliedCoupon.code, subtotal })
-          });
-          const data = await res.json();
-          if (!data.valid) {
-            setAppliedCoupon(null);
-            syncCouponToOrder(null);
-            toast({ 
-              title: "Cupom removido", 
-              description: data.message || "As condições do pedido mudaram e o cupom não é mais válido.",
-              variant: "destructive"
-            });
-          } else {
-            // Atualiza apenas o valor do desconto calculado
-            setAppliedCoupon(data);
-            syncCouponToOrder(data);
-          }
-        } catch (e) {
-          console.error("Erro ao revalidar cupom");
-        }
-      };
-      revalidate();
+      revalidateCoupon(appliedCoupon.code, subtotal, "As condições do pedido mudaram e o cupom não é mais válido.");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subtotal]);
 
   // Revalidar o cupom ao ENTRAR no pagamento: cupom que expirou/desativou
@@ -285,34 +372,7 @@ function CheckoutContent() {
   useEffect(() => {
     if (currentStep !== 'pagamento' || !appliedCoupon || subtotal <= 0) return;
     if (pixData || isPaymentConfirmed) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/cupons/validar', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: appliedCoupon.code, subtotal })
-        });
-        const data = await res.json();
-        if (cancelled) return;
-        if (!data.valid) {
-          setAppliedCoupon(null);
-          sessionStorage.removeItem('checkout_coupon');
-          syncCouponToOrder(null);
-          toast({
-            title: "Cupom removido",
-            description: data.message || "Este cupom não é mais válido. Confira o total antes de pagar.",
-            variant: "destructive"
-          });
-        } else if (Math.abs((data.discount || 0) - (appliedCoupon.discount || 0)) > 0.01) {
-          setAppliedCoupon(data);
-          syncCouponToOrder(data);
-        }
-      } catch (e) {
-        console.error("Erro ao revalidar cupom no pagamento");
-      }
-    })();
-    return () => { cancelled = true; };
+    revalidateCoupon(appliedCoupon.code, subtotal, "Este cupom não é mais válido. Confira o total antes de pagar.");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentStep]);
 
@@ -331,9 +391,11 @@ function CheckoutContent() {
           toast({ title: "Pagamento confirmado! 🎉" });
           
           savePurchase(currentOrderId, totalGeral);
+          clearAttemptAndStoredOrder(currentOrderId);
           sessionStorage.removeItem('checkout_items');
+          sessionStorage.removeItem('checkout_coupon');
           sessionStorage.removeItem('pix_data');
-          
+
           setTimeout(() => {
             router.push(`/pedido-confirmado?pedido=${currentOrderId}`);
           }, 3000);
@@ -383,13 +445,19 @@ function CheckoutContent() {
     }
   }, [currentStep]);
 
-  // Carregar itens do sessionStorage
+  // Carregar itens do sessionStorage. Se houve tentativa de pagamento com
+  // resultado desconhecido (reload/outra aba no meio), restaura o MESMO
+  // pedido para o retry reusar a chave persistida em vez de criar pedido e
+  // cobrança novos. Só restaura com itens iguais, tentativa recente e
+  // pedido ainda pendente no servidor; pago/cancelado limpa e avisa.
   useEffect(() => {
     const raw = sessionStorage.getItem('checkout_items');
+    let items: any[] = [];
     if (raw) {
       try {
-        const items = JSON.parse(raw);
-        if (Array.isArray(items) && items.length > 0) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          items = parsed;
           setSessionItems(items);
         }
         const rawCoupon = sessionStorage.getItem('checkout_coupon');
@@ -398,12 +466,49 @@ function CheckoutContent() {
         console.error("Erro ao processar itens da sessão:", e);
       }
     }
-    
+    if (items.length > 0) {
+      (async () => {
+        try {
+          const rawOrder = localStorage.getItem(CHECKOUT_ORDER_STORAGE_KEY);
+          if (!rawOrder) return;
+          const stored = JSON.parse(rawOrder);
+          if (!stored?.orderId || stored.fingerprint !== itemsFingerprint(items)) return;
+          const attempt = loadPaymentAttempt(localStorage, stored.orderId);
+          if (!attempt || Date.now() - attempt.updatedAt > 24 * 60 * 60 * 1000) return;
+          const res = await fetch(`/api/payments/status?orderId=${stored.orderId}`);
+          const data = await res.json().catch(() => null);
+          const status = data?.status;
+          if (status === 'paid' || status === 'approved' || status === 'Pago') {
+            clearAttemptAndStoredOrder(stored.orderId);
+            sessionStorage.removeItem('checkout_items');
+            sessionStorage.removeItem('checkout_coupon');
+            toast({ title: "Pagamento já confirmado! 🎉", description: "Seu pedido anterior foi pago; não pague de novo." });
+            router.push(`/pedido-confirmado?pedido=${stored.orderId}`);
+            return;
+          }
+          if (status === 'canceled' || status === 'cancelled' || status === 'refunded') {
+            clearAttemptAndStoredOrder(stored.orderId);
+            return;
+          }
+          // Pendente (ou status indisponível): mesmo pedido, mesma chave.
+          setCurrentOrderId(stored.orderId);
+          orderSavedRef.current = true;
+          toast({
+            title: "Tentativa anterior não confirmada",
+            description: "Retomamos o mesmo pedido. Ao pagar de novo com os mesmos dados, não gera cobrança duplicada.",
+          });
+        } catch (e) {
+          console.error('Erro ao restaurar pedido da tentativa anterior:', e);
+        }
+      })();
+    }
+
     const timer = setTimeout(() => {
         setIsCheckingSession(false);
     }, 1000);
 
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Entrada direta como visitante: sem tela de login bloqueando o checkout.
@@ -485,6 +590,13 @@ function CheckoutContent() {
   // em vez de botão "Pagar R$ 0,00" devolvendo erro em loop.
   const isZeroTotal = subtotal > 0 && totalGeral <= 0;
 
+  // Estado mais recente para fila de sync/revalidação lerem na execução.
+  latestRef.current = {
+    sessionItems, appliedCoupon, paymentMethod, pixData, isPaymentConfirmed,
+    currentOrderId, entregaState: entrega.state, selectedShippingId,
+    shippingSettings, shippingPrice, subtotal,
+  };
+
   const handleGoogleAuth = async () => {
     if (authLoading) return;
     setAuthLoading(true);
@@ -560,7 +672,9 @@ function CheckoutContent() {
   };
 
   const handleApplyCoupon = async () => {
-    if (isPaymentConfirmed || !couponInput.trim()) return;
+    // Durante pagamento/remoção em andamento, cupom não muda: mudaria o
+    // total no meio da cobrança e dessincronizaria tela x pedido.
+    if (isPaymentConfirmed || isProcessingRef.current || couponLoading || !couponInput.trim()) return;
     setCouponLoading(true);
     setCouponError('');
     try {
@@ -569,17 +683,22 @@ function CheckoutContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: couponInput, subtotal })
       });
-      const data = await res.json();
-      if (data.valid) {
-        setAppliedCoupon(data);
-        syncCouponToOrder(data);
+      const data = await res.json().catch(() => null);
+      const outcome = classifyCouponValidation(res.status, data);
+      if (outcome.kind === 'valid') {
+        const applied = { ...data, discount: capCombinedDiscounts(subtotal, outcome.discount, 0).couponDiscount };
+        setAppliedCoupon(applied);
+        sessionStorage.setItem('checkout_coupon', JSON.stringify(applied));
+        syncCouponToOrder(applied);
         setCouponInput('');
         toast({ title: "Cupom aplicado!" });
+      } else if (outcome.kind === 'invalid') {
+        setCouponError(outcome.message || 'Cupom inválido.');
       } else {
-        setCouponError(data.message || 'Cupom inválido.');
+        setCouponError('Não foi possível validar o cupom agora. Confira sua conexão e tente de novo.');
       }
     } catch (e) {
-      setCouponError('Erro ao validar cupom.');
+      setCouponError('Não foi possível validar o cupom agora. Confira sua conexão e tente de novo.');
     } finally {
       setCouponLoading(false);
     }
@@ -592,8 +711,9 @@ function CheckoutContent() {
   }, [totalGeral, paymentMethod, currentStep]);
 
   const handleRemoveCoupon = () => {
-    if (isPaymentConfirmed) return;
+    if (isPaymentConfirmed || isProcessingRef.current) return;
     setAppliedCoupon(null);
+    sessionStorage.removeItem('checkout_coupon');
     syncCouponToOrder(null);
   };
 
@@ -641,7 +761,7 @@ function CheckoutContent() {
       }
       setCurrentStep('entrega');
     } else if (currentStep === 'entrega') {
-      if (isProcessing) return;
+      if (isProcessingRef.current) return;
       // Pagamento já confirmado: nunca regravar o pedido (rebaixaria o
       // status para pending) nem voltar ao fluxo de pagamento.
       if (isPaymentConfirmed) {
@@ -661,7 +781,7 @@ function CheckoutContent() {
         return;
       }
       
-      setIsProcessing(true);
+      setProcessing(true);
       const finalId = currentOrderId || generateOrderId();
       setCurrentOrderId(finalId);
       const orderRef = doc(db, 'orders', finalId);
@@ -703,7 +823,8 @@ function CheckoutContent() {
         couponCode: appliedCoupon?.code || null,
         couponDiscount: couponDiscount,
         pixDiscount: pixDiscount,
-        coupon: appliedCoupon ? { ...appliedCoupon } : null,
+        // coupon.discount embutido com teto, igual ao exibido/cobrado.
+        coupon: appliedCoupon ? { ...appliedCoupon, discount: couponDiscount } : null,
         updatedAt: serverTimestamp(),
       };
 
@@ -724,10 +845,18 @@ function CheckoutContent() {
           description: "Confira sua conexão e toque em Confirmar Entrega de novo.",
           variant: "destructive",
         });
-        setIsProcessing(false);
+        setProcessing(false);
         return;
       }
       orderSavedRef.current = true;
+      // Pedido salvo para restaurar o MESMO pedido após reload/outra aba se
+      // uma tentativa de pagamento ficar sem resultado conhecido.
+      try {
+        localStorage.setItem(CHECKOUT_ORDER_STORAGE_KEY, JSON.stringify({
+          orderId: finalId,
+          fingerprint: itemsFingerprint(sessionItems),
+        }));
+      } catch {}
 
       if (pixData) {
         // Entrega/itens mudaram depois do QR gerado: o QR antigo vale pelo
@@ -738,70 +867,124 @@ function CheckoutContent() {
         toast({ title: 'Dados atualizados', description: 'Gere um novo QR Code Pix para pagar com o total atual.' });
       }
       setCurrentStep('pagamento');
-      setIsProcessing(false);
+      setProcessing(false);
     }
   };
 
-  // Chave de idempotência estável por tentativa: a assinatura cobre pedido,
-  // método, total, cupom, itens e — no cartão — parcelas, emissor e o cartão
-  // (BIN + últimos 4 do additionalData do Brick; o token NÃO entra porque é
-  // de uso único e muda a cada submit do mesmo cartão, o que quebraria o
-  // retry). Retry após queda de rede/5xx reusa a mesma chave e o MP devolve
-  // o pagamento original; trocar cartão/parcelas gera tentativa nova. Só
-  // resposta definitiva encerra a tentativa (clearPaymentAttempt).
+  // Chave de idempotência estável por tentativa, PERSISTIDA em localStorage
+  // por pedido antes do fetch: a assinatura cobre pedido, método, total,
+  // cupom, itens e — no cartão — parcelas, emissor e o cartão (BIN +
+  // últimos 4 do additionalData do Brick; o token NÃO entra porque é de uso
+  // único e muda a cada submit do mesmo cartão, o que quebraria o retry).
+  // Retry após queda de rede/5xx, reload ou outra aba reusa a mesma chave e
+  // o MP devolve o pagamento original. Trocar cartão/parcelas/total logo
+  // após resultado desconhecido é BLOQUEADO aqui (e a guarda do servidor
+  // bloqueia de novo consultando o MP): chave nova nesse momento é o
+  // caminho da cobrança dupla. Só resposta definitiva encerra a tentativa.
   const getPaymentAttemptKey = (method: string, card?: {
     installments?: unknown; issuerId?: unknown; bin?: unknown; lastFourDigits?: unknown;
     cardholderName?: unknown; payerDoc?: unknown;
   }) => {
-    const itemsFingerprint = sessionItems
-      .map((it: any) => `${it.productId || it.id}x${it.quantity || 1}@${Number(it.price || 0).toFixed(2)}`)
-      .join(',');
-    const signature = [
-      currentOrderId, method, totalGeral.toFixed(2), appliedCoupon?.code || '',
-      itemsFingerprint,
-      card?.installments ?? '', card?.issuerId ?? '', card?.bin ?? '', card?.lastFourDigits ?? '',
-      card?.cardholderName ?? '', card?.payerDoc ?? '',
-    ].join('|');
-    if (!paymentAttemptRef.current || paymentAttemptRef.current.signature !== signature) {
-      const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      paymentAttemptRef.current = { signature, key };
+    if (!currentOrderId) {
+      throw userFacingError('Seu pedido ainda não foi salvo. Volte para a entrega, confirme e tente pagar de novo.');
     }
-    return paymentAttemptRef.current.key;
+    const signature = buildPaymentAttemptSignature({
+      orderId: currentOrderId, method, total: totalGeral,
+      couponCode: appliedCoupon?.code || null, items: sessionItems,
+      installments: card?.installments, issuerId: card?.issuerId,
+      bin: card?.bin, lastFourDigits: card?.lastFourDigits,
+      cardholderName: card?.cardholderName, payerDoc: card?.payerDoc,
+    });
+    const prepared = preparePaymentAttempt({
+      storage: localStorage,
+      orderId: currentOrderId,
+      signature,
+      now: Date.now(),
+      createKey: () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+    });
+    if (!prepared.ok) {
+      throw userFacingError('Uma tentativa anterior ainda não foi confirmada e pode ter gerado cobrança. Aguarde alguns minutos e confira seu e-mail e o app do banco antes de pagar com outro cartão, outras parcelas ou outro total. Pagar de novo com os mesmos dados não gera cobrança duplicada.');
+    }
+    currentAttemptRef.current = { orderId: currentOrderId, key: prepared.key, wasUnknown: prepared.wasUnknown };
+    return prepared.key;
   };
-  const clearPaymentAttempt = () => { paymentAttemptRef.current = null; };
+  // Resultado definitivo encerra a tentativa persistida.
+  const clearPaymentAttempt = () => {
+    const attempt = currentAttemptRef.current;
+    clearStoredPaymentAttempt(localStorage, attempt?.orderId || currentOrderId, attempt?.key);
+    currentAttemptRef.current = null;
+  };
+  // Resultado desconhecido: tentativa fica persistida como 'unknown' para o
+  // retry (mesmo após reload/outra aba) reusar a chave.
+  const markAttemptUnknown = () => {
+    const attempt = currentAttemptRef.current;
+    if (attempt) markPaymentAttemptUnknown(localStorage, attempt.orderId, attempt.key, Date.now());
+  };
+  // Decide o destino da tentativa numa resposta de erro do servidor:
+  // desconhecido/guarda mantém; definitivo encerra — exceto erro de
+  // validação anterior ao MP num retry de tentativa desconhecida, porque a
+  // tentativa original continua sem resolução (a guarda do servidor também
+  // mantém o bloqueio até consultar o MP).
+  const settleAttemptOnError = (status: number, result: any) => {
+    const code = result?.code;
+    if (!isDefinitivePaymentResponse(status)
+      || code === 'payment_attempt_unknown' || code === 'payment_in_progress') {
+      markAttemptUnknown();
+      return;
+    }
+    if (code === 'order_not_pending') {
+      clearAttemptAndStoredOrder(currentAttemptRef.current?.orderId || currentOrderId);
+      return;
+    }
+    const preMpValidation = ['total_mismatch', 'coupon_invalid', 'invalid_installments', 'zero_total', 'order_problem'].includes(code);
+    if (preMpValidation && currentAttemptRef.current?.wasUnknown) {
+      markAttemptUnknown();
+      return;
+    }
+    clearPaymentAttempt();
+  };
 
   // Itens da sacola -> documento do pedido (sem campos privados), com subtotal,
   // descontos com teto, frete e total recalculados para ESTES itens. Sem isso,
   // remover item (ou corrigir preço no 409) só mudava a tela: o servidor lia os
-  // itens velhos do doc, o total divergia e o 409 repetia em loop.
-  const syncItemsToOrder = async (items: any[]) => {
-    if (!currentOrderId || !orderSavedRef.current || isPaymentConfirmed) return;
-    const newSubtotal = items.reduce((acc, it) => acc + ((it.price || 0) * (it.quantity || 1)), 0);
-    const pix = paymentMethod === 'pix' ? calcPixDiscount(items) : 0;
-    const capped = capCombinedDiscounts(newSubtotal, discount, pix);
-    const opt = findShippingOption(shippingSettings, selectedShippingId);
-    const freshShipping = calcShippingPrice(shippingSettings, opt, entrega.state, newSubtotal);
-    await setDoc(doc(db, 'orders', currentOrderId), {
-      items: items.map(({ ...item }) => {
-        PRIVATE_PRODUCT_FIELDS.forEach(f => delete item[f]);
-        return { ...item, productId: item.productId || item.id };
-      }),
-      subtotal: newSubtotal,
-      couponDiscount: capped.couponDiscount,
-      pixDiscount: capped.pixDiscount,
-      ...(freshShipping !== null ? {
-        shipping: {
-          optionId: opt?.id || null,
-          method: opt?.name || 'Entrega Padrão',
-          price: freshShipping,
-          days: opt?.days || '',
-        },
-      } : {}),
-      total: calcOrderTotal(newSubtotal, capped.totalDiscount, freshShipping ?? shippingPrice ?? 0),
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
+  // itens velhos do doc, o total divergia e o 409 repetia em loop. Entra na
+  // fila serializada e lê cupom/método/frete mais recentes na execução.
+  const syncItemsToOrder = (items: any[]): Promise<void> => {
+    if (!currentOrderId || !orderSavedRef.current || isPaymentConfirmed) return Promise.resolve();
+    const orderId = currentOrderId;
+    return enqueueOrderSync(async () => {
+      const cur = latestRef.current;
+      if (cur.isPaymentConfirmed) return;
+      const newSubtotal = items.reduce((acc, it) => acc + ((it.price || 0) * (it.quantity || 1)), 0);
+      const pix = cur.paymentMethod === 'pix' ? calcPixDiscount(items) : 0;
+      const capped = capCombinedDiscounts(newSubtotal, cur.appliedCoupon?.discount || 0, pix);
+      const opt = findShippingOption(cur.shippingSettings, cur.selectedShippingId);
+      const freshShipping = calcShippingPrice(cur.shippingSettings, opt, cur.entregaState, newSubtotal);
+      await setDoc(doc(db, 'orders', orderId), {
+        items: items.map(({ ...item }) => {
+          PRIVATE_PRODUCT_FIELDS.forEach(f => delete item[f]);
+          return { ...item, productId: item.productId || item.id };
+        }),
+        subtotal: newSubtotal,
+        couponCode: cur.appliedCoupon?.code || null,
+        couponDiscount: capped.couponDiscount,
+        // coupon.discount embutido recalculado com teto para o novo subtotal.
+        coupon: cur.appliedCoupon ? { ...cur.appliedCoupon, discount: capped.couponDiscount } : null,
+        pixDiscount: capped.pixDiscount,
+        ...(freshShipping !== null ? {
+          shipping: {
+            optionId: opt?.id || null,
+            method: opt?.name || 'Entrega Padrão',
+            price: freshShipping,
+            days: opt?.days || '',
+          },
+        } : {}),
+        total: calcOrderTotal(newSubtotal, capped.totalDiscount, freshShipping ?? cur.shippingPrice ?? 0),
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+    });
   };
 
   // 409 de total divergente: os preços da tela vêm congelados do
@@ -849,12 +1032,12 @@ function CheckoutContent() {
 
   // additionalData (bin/lastFourDigits do cartão) é o 2º parâmetro do onSubmit do Brick.
   const handlePaymentSubmit = async ({ formData }: any, additionalData?: any) => {
-    if (isProcessing) return;
+    if (isProcessingRef.current) return;
     if (isZeroTotal) {
       toast({ title: "Total zerado pelo cupom", description: "Este cupom cobre todo o valor e não há o que cobrar. Remova o cupom para pagar normalmente ou fale com a gente no WhatsApp para concluir sem pagamento.", variant: "destructive" });
       return;
     }
-    setIsProcessing(true);
+    setProcessing(true);
 
     try {
       const response = await fetch('/api/payments', {
@@ -899,6 +1082,7 @@ function CheckoutContent() {
       // chave e pede retry, nunca mostra o erro de parse cru.
       const paymentResult = await response.json().catch(() => null);
       if (!paymentResult) {
+        markAttemptUnknown();
         throw userFacingError('Não recebemos a confirmação do pagamento. Toque em pagar de novo — a tentativa é a mesma e não gera cobrança duplicada.');
       }
 
@@ -906,7 +1090,7 @@ function CheckoutContent() {
         // Só resposta definitiva encerra a tentativa. 5xx/408/429 pode ter
         // criado a cobrança no MP: descartar a chave aqui faria o retry
         // gerar uma SEGUNDA cobrança.
-        if (isDefinitivePaymentResponse(response.status)) clearPaymentAttempt();
+        settleAttemptOnError(response.status, paymentResult);
         if (response.status === 409 && paymentResult?.code === 'total_mismatch') {
           throw userFacingError(await totalMismatchMessage(paymentResult));
         }
@@ -920,15 +1104,20 @@ function CheckoutContent() {
       if (['approved', 'pending', 'in_process', 'rejected', 'cancelled', 'authorized']
         .includes(paymentResult.status)) {
         clearPaymentAttempt();
+      } else {
+        markAttemptUnknown();
       }
 
       if (paymentResult.status === 'approved') {
         savePurchase(currentOrderId, totalGeral);
+        clearAttemptAndStoredOrder(currentOrderId);
         sessionStorage.removeItem('checkout_items');
         sessionStorage.removeItem('checkout_coupon');
         router.push(`/pedido-confirmado?pedido=${currentOrderId}`);
       } else if (paymentResult.status === 'in_process' || paymentResult.status === 'pending') {
+        clearAttemptAndStoredOrder(currentOrderId);
         sessionStorage.removeItem('checkout_items');
+        sessionStorage.removeItem('checkout_coupon');
         
         const isBoleto = paymentResult.payment_method_id === 'bolbradesco' || paymentResult.payment_method_id === 'ticket';
         
@@ -955,6 +1144,8 @@ function CheckoutContent() {
         toast({ title: "Pagamento não aprovado", description: mpErrorMessage(paymentResult) || "Seu pedido continua reservado. Pague com Pix (aprovação na hora) ou tente outro cartão.", variant: "destructive" });
       }
     } catch (error: any) {
+      // Fetch que nem respondeu (rede) também é resultado desconhecido.
+      if (!error?.userFacing) markAttemptUnknown();
       console.error('Payment Error:', error);
       toast({
         title: "Erro no Checkout",
@@ -962,17 +1153,17 @@ function CheckoutContent() {
         variant: "destructive",
       });
     } finally {
-      setIsProcessing(false);
+      setProcessing(false);
     }
   };
 
   const handlePixPayment = async () => {
-    if (isProcessing) return;
+    if (isProcessingRef.current) return;
     if (isZeroTotal) {
       toast({ title: "Total zerado pelo cupom", description: "Este cupom cobre todo o valor e não há o que cobrar. Remova o cupom para pagar normalmente ou fale com a gente no WhatsApp para concluir sem pagamento.", variant: "destructive" });
       return;
     }
-    setIsProcessing(true);
+    setProcessing(true);
     try {
       const response = await fetch('/api/payments', {
         method: 'POST',
@@ -997,13 +1188,14 @@ function CheckoutContent() {
       });
       const result = await response.json().catch(() => null);
       if (!result) {
+        markAttemptUnknown();
         throw userFacingError('Não recebemos a confirmação do Pix. Toque em pagar de novo — a tentativa é a mesma e não gera cobrança duplicada.');
       }
 
       if (!response.ok) {
         // 5xx/408/429: o QR pode ter sido criado; manter a chave faz o retry
         // devolver o mesmo Pix em vez de gerar outro.
-        if (isDefinitivePaymentResponse(response.status)) clearPaymentAttempt();
+        settleAttemptOnError(response.status, result);
         if (response.status === 409 && result?.code === 'total_mismatch') {
           throw userFacingError(await totalMismatchMessage(result));
         }
@@ -1017,8 +1209,9 @@ function CheckoutContent() {
 
       if (result.point_of_interaction?.transaction_data) {
         // QR gerado: tentativa encerrada (gerar outro depois usa chave nova).
-        clearPaymentAttempt();
+        clearAttemptAndStoredOrder(currentOrderId);
         sessionStorage.removeItem('checkout_items');
+        sessionStorage.removeItem('checkout_coupon');
         setPixData({
           qr_code: result.point_of_interaction.transaction_data.qr_code,
           qr_code_base64: result.point_of_interaction.transaction_data.qr_code_base64,
@@ -1036,6 +1229,8 @@ function CheckoutContent() {
               toast({ title: "Pagamento confirmado! 🎉" });
               
               savePurchase(pollOrderId, totalGeral);
+              clearAttemptAndStoredOrder(pollOrderId);
+              sessionStorage.removeItem('pix_data');
               setTimeout(() => {
                 router.push(`/pedido-confirmado?pedido=${pollOrderId}`);
               }, 3000);
@@ -1045,9 +1240,11 @@ function CheckoutContent() {
       } else {
         // Pagamento criado sem QR na resposta: mantém a chave para o retry
         // recuperar o MESMO Pix, não criar um segundo.
+        markAttemptUnknown();
         throw userFacingError('Não foi possível exibir o QR Code agora. Toque em pagar de novo — não gera cobrança duplicada.');
       }
     } catch (error: any) {
+      if (!error?.userFacing) markAttemptUnknown();
       console.error('Payment Error:', error);
       toast({
         title: "Erro ao gerar PIX",
@@ -1055,7 +1252,7 @@ function CheckoutContent() {
         variant: "destructive"
       });
     } finally {
-      setIsProcessing(false);
+      setProcessing(false);
     }
   };
 
@@ -1067,7 +1264,13 @@ function CheckoutContent() {
     }
   };
 
-  const handleRemoveItem = (index: number) => {
+  const handleRemoveItem = async (index: number) => {
+    // Remover durante pagamento/remoção/salvamento em andamento dessincroniza
+    // sacola x pedido x cobrança: trava síncrona (ref) + botões desabilitados.
+    // Remoções concorrentes liam a mesma sacola velha e a última gravação
+    // ressuscitava item já removido; agora uma remoção por vez, com sync
+    // serializado na fila.
+    if (isProcessingRef.current) return;
     // Depois do QR gerado (ou pagamento confirmado) remover item dessincroniza
     // sacola x pedido x QR: o pedido pago sairia com itens diferentes do que
     // a tela mostra. Para mudar os itens, a cliente volta à loja e refaz.
@@ -1079,27 +1282,28 @@ function CheckoutContent() {
       toast({ title: "QR Code já gerado", description: "Para mudar os itens, não pague este QR e refaça a compra pela loja.", variant: "destructive" });
       return;
     }
-    const previousItems = sessionItems;
-    const newItems = sessionItems.filter((_, i) => i !== index);
+    const previousItems = latestRef.current.sessionItems;
+    if (index < 0 || index >= previousItems.length) return;
+    const newItems = previousItems.filter((_: any, i: number) => i !== index);
+    setProcessing(true);
     setSessionItems(newItems);
     sessionStorage.setItem('checkout_items', JSON.stringify(newItems));
-    // Já na etapa de pagamento o pedido existe no Firestore e o servidor
-    // recalcula pelos itens DO DOC: sem sincronizar, a tela mostra o total
-    // novo, o servidor cobra o velho e o 409 repete em loop. Se a gravação
-    // falhar, volta a sacola para não dessincronizar tela x pedido.
-    if (currentOrderId && orderSavedRef.current) {
-      setIsProcessing(true);
-      syncItemsToOrder(newItems)
-        .then(() => toast({ title: "Item removido" }))
-        .catch((e) => {
-          console.error('Erro ao remover item do pedido:', e);
-          setSessionItems(previousItems);
-          sessionStorage.setItem('checkout_items', JSON.stringify(previousItems));
-          toast({ title: "Não foi possível remover o item", description: "Confira sua conexão e tente de novo.", variant: "destructive" });
-        })
-        .finally(() => setIsProcessing(false));
-    } else {
+    try {
+      // Já na etapa de pagamento o pedido existe no Firestore e o servidor
+      // recalcula pelos itens DO DOC: sem sincronizar, a tela mostra o total
+      // novo, o servidor cobra o velho e o 409 repete em loop. Se a gravação
+      // falhar, volta a sacola para não dessincronizar tela x pedido.
+      if (currentOrderId && orderSavedRef.current) {
+        await syncItemsToOrder(newItems);
+      }
       toast({ title: "Item removido" });
+    } catch (e) {
+      console.error('Erro ao remover item do pedido:', e);
+      setSessionItems(previousItems);
+      sessionStorage.setItem('checkout_items', JSON.stringify(previousItems));
+      toast({ title: "Não foi possível remover o item", description: "Confira sua conexão e tente de novo.", variant: "destructive" });
+    } finally {
+      setProcessing(false);
     }
   };
 
@@ -1449,6 +1653,7 @@ function CheckoutContent() {
                         return (
                           <button
                             key={opt.id}
+                            disabled={isProcessing}
                             onClick={() => setSelectedShippingId(opt.id)}
                             className={cn(
                               "p-4 rounded-xl border transition-all flex items-center justify-between group",
@@ -1517,15 +1722,15 @@ function CheckoutContent() {
                   {!pixData && (
                     <>
                       <div className="grid grid-cols-3 gap-2 md:gap-3 px-1 items-stretch">
-                        <button onClick={() => setPaymentMethod('pix')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'pix' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
+                        <button disabled={isProcessing} onClick={() => setPaymentMethod('pix')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'pix' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <QrCode className="h-5 w-5" />
                           <span className="text-center">PIX</span>
                         </button>
-                        <button onClick={() => setPaymentMethod('cartao')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'cartao' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
+                        <button disabled={isProcessing} onClick={() => setPaymentMethod('cartao')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'cartao' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <CreditCard className="h-5 w-5" />
                           <span className="text-center">Cartão</span>
                         </button>
-                        <button onClick={() => setPaymentMethod('boleto')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'boleto' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
+                        <button disabled={isProcessing} onClick={() => setPaymentMethod('boleto')} className={cn("flex flex-col items-center gap-2 p-3 md:p-4 rounded-2xl border-2 transition-all text-[13px] font-black uppercase tracking-widest w-full", paymentMethod === 'boleto' ? "border-primary bg-primary text-white shadow-md" : "border-primary/25 bg-white text-primary hover:border-primary/60")}>
                           <Package className="h-5 w-5" />
                           <span className="text-center">Boleto</span>
                         </button>
@@ -1558,6 +1763,7 @@ function CheckoutContent() {
                           <p className="text-[13px] text-primary/80">
                             Parcele em até <strong>10x de {formatPrice(totalGeral / 10)}</strong> no cartão de crédito.
                             As opções de parcelas aparecem no formulário abaixo ao preencher os dados do cartão.
+                            Cartão de débito? Pague no <strong>Pix</strong> acima — sai da mesma conta, à vista e aprova na hora.
                           </p>
                           <div className="flex flex-wrap gap-1.5">
                             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => (
@@ -1590,9 +1796,12 @@ function CheckoutContent() {
                             initialization={paymentInitialization}
                             customization={{
                               paymentMethods: {
+                                minInstallments: 1,
                                 maxInstallments: 10,
+                                // Só crédito no Brick: débito virtual (ex.: Caixa) caía no seletor de
+                                // parcelas vazio e travava a cliente (17/12/2026). Débito = à vista,
+                                // coberto pelo Pix com aprovação na hora.
                                 creditCard: paymentMethod === 'cartao' ? 'all' : undefined,
-                                debitCard: paymentMethod === 'cartao' ? 'all' : undefined,
                                 ticket: paymentMethod === 'boleto' ? (['bolbradesco'] as any) : undefined,
                               },
                               visual: {
@@ -1678,7 +1887,7 @@ function CheckoutContent() {
                       Pagamento confirmado: sem voltar (não regravar pedido pago). */}
                   {!isPaymentConfirmed && (
                   <div className="pt-4 border-t border-primary/5 w-full">
-                    <button onClick={() => setCurrentStep('entrega')} className="text-[12px] font-bold uppercase tracking-widest text-primary/70 hover:text-primary flex items-center gap-2 py-2">
+                    <button disabled={isProcessing} onClick={() => setCurrentStep('entrega')} className="text-[12px] font-bold uppercase tracking-widest text-primary/70 hover:text-primary flex items-center gap-2 py-2 disabled:opacity-40">
                       <ChevronLeft className="h-3 w-3" /> Alterar Dados de Entrega
                     </button>
                   </div>
@@ -1721,7 +1930,7 @@ function CheckoutContent() {
                            <p className="text-[12px] font-bold text-primary whitespace-nowrap">{formatPrice(item.price * item.quantity)}</p>
                            <button
                              onClick={() => handleRemoveItem(i)}
-                             disabled={!!pixData || isPaymentConfirmed}
+                             disabled={!!pixData || isPaymentConfirmed || isProcessing}
                              aria-label={`Remover ${item.name}`}
                              title={pixData || isPaymentConfirmed ? "Itens travados após gerar o QR/pagar" : "Remover item"}
                              className="text-primary/70 hover:text-red-600 hover:bg-red-50 rounded-full h-10 w-10 flex items-center justify-center transition-colors disabled:opacity-30 disabled:pointer-events-none"
@@ -1755,7 +1964,7 @@ function CheckoutContent() {
                        </div>
                        <button
                         onClick={handleRemoveCoupon}
-                        disabled={isPaymentConfirmed}
+                        disabled={isPaymentConfirmed || isProcessing}
                         className="text-[12px] font-bold uppercase text-primary/70 hover:text-primary transition-colors flex items-center gap-1"
                        >
                          Remover <X className="h-3 w-3" />
@@ -1772,7 +1981,7 @@ function CheckoutContent() {
                         />
                         <Button 
                           onClick={handleApplyCoupon}
-                          disabled={couponLoading || isPaymentConfirmed || !couponInput.trim()}
+                          disabled={couponLoading || isPaymentConfirmed || isProcessing || !couponInput.trim()}
                           variant="outline"
                           className="h-10 px-4 rounded-xl border-primary text-primary font-bold uppercase text-[12px] tracking-widest hover:bg-primary hover:text-white transition-all"
                         >
