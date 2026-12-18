@@ -474,7 +474,11 @@ function CheckoutContent() {
           const stored = JSON.parse(rawOrder);
           if (!stored?.orderId || stored.fingerprint !== itemsFingerprint(items)) return;
           const attempt = loadPaymentAttempt(localStorage, stored.orderId);
-          if (!attempt || Date.now() - attempt.updatedAt > 24 * 60 * 60 * 1000) return;
+          // Sem tentativa persistida (recusa definitiva limpou a chave) o
+          // pedido pendente AINDA é o mesmo: restaurar evita pedido novo a
+          // cada tentativa recusada (5 duplicados da Bethania, 17/12/2026).
+          if (attempt && Date.now() - attempt.updatedAt > 20 * 60 * 60 * 1000) return;
+          if (!attempt && (!stored.savedAt || Date.now() - stored.savedAt > 20 * 60 * 60 * 1000)) return;
           const res = await fetch(`/api/payments/status?orderId=${stored.orderId}`);
           const data = await res.json().catch(() => null);
           const status = data?.status;
@@ -782,7 +786,31 @@ function CheckoutContent() {
       }
       
       setProcessing(true);
-      const finalId = currentOrderId || generateOrderId();
+      // Pedido pendente idêntico (mesma cliente/itens/total/cupom) é
+      // reutilizado no servidor: tentativa recusada não cria pedido novo.
+      let reusedOrderId: string | null = null;
+      if (!currentOrderId) {
+        try {
+          const reuseRes = await fetch('/api/orders/reuse-pending', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(user ? { Authorization: `Bearer ${await user.getIdToken()}` } : {}),
+            },
+            body: JSON.stringify({
+              email: identificacao.email.trim().toLowerCase(),
+              items: sessionItems,
+              total: totalGeral,
+              couponCode: appliedCoupon?.code || null,
+              phone: identificacao.telefone,
+            }),
+          });
+          const reuseData = await reuseRes.json().catch(() => null);
+          if (reuseData?.orderId) reusedOrderId = String(reuseData.orderId);
+        } catch { /* segue criando pedido */ }
+      }
+      const finalId = currentOrderId || reusedOrderId || generateOrderId();
+      if (reusedOrderId && !currentOrderId) orderSavedRef.current = true;
       setCurrentOrderId(finalId);
       const orderRef = doc(db, 'orders', finalId);
 
@@ -854,7 +882,7 @@ function CheckoutContent() {
       try {
         localStorage.setItem(CHECKOUT_ORDER_STORAGE_KEY, JSON.stringify({
           orderId: finalId,
-          fingerprint: itemsFingerprint(sessionItems),
+          fingerprint: itemsFingerprint(sessionItems), savedAt: Date.now(),
         }));
       } catch {}
 

@@ -390,6 +390,16 @@ export async function POST(request: Request) {
           pendingPaymentSnapshot: null,
         }));
       }
+      // Motivo da recusa gravado no pedido (admin enxerga sem depender do
+      // webhook): sem isso, 5 tentativas recusadas viraram 5 pedidos mudos.
+      if (!unknownResult && data.status_detail) {
+        await orderRef.update({
+          paymentStatus: 'rejected',
+          paymentStatusDetail: data.status_detail || null,
+          lastPaymentAttemptAt: new Date(),
+          updatedAt: new Date(),
+        }).catch((e: any) => console.error('Erro ao gravar recusa no pedido:', e));
+      }
       // Nunca devolver o texto cru do MP (inglês/código) para a cliente: o
       // checkout traduz status_detail/cause para pt-BR e, sem tradução, usa
       // esta mensagem genérica. O detalhe completo fica só no log do servidor.
@@ -412,6 +422,21 @@ export async function POST(request: Request) {
       paymentAttemptGuard: null,
     }));
 
+    // Pagamento criado mas RECUSADO (status rejected): grava o motivo no
+    // pedido para o admin e para a recuperação saberem por quê.
+    if (data?.status === 'rejected' && data.status_detail) {
+      await orderRef.update({
+        paymentStatus: 'rejected',
+        paymentStatusDetail: data.status_detail || null,
+        lastPaymentAttemptAt: new Date(),
+        updatedAt: new Date(),
+      }).catch((e: any) => console.error('Erro ao gravar recusa no pedido:', e));
+    }
+
+    if (data?.status && data.status !== 'rejected') {
+      await orderRef.update({ paymentStatus: data.status, ...(data.id ? { paymentId: String(data.id) } : {}), paymentStatusDetail: null, updatedAt: new Date() })
+        .catch((e: any) => console.error('Erro ao limpar recusa antiga:', e));
+    }
     // Snapshot por payment id em ordersPrivate: fecha os dois sentidos (gerar com
     // cupom -> remover -> pagar QR antigo; gerar sem -> aplicar -> pagar QR antigo
     // cheio), porque o webhook compara o pago com o esperado DESTE pagamento e

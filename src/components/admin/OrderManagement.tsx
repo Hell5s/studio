@@ -55,6 +55,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn, getItemImageUrl } from '@/lib/utils';
 import { PRIVATE_PRODUCTS_COLLECTION } from '@/lib/product-private';
 import { toNumber } from '@/lib/pricing';
+import { rejectionLabel } from '@/lib/order-dedupe';
 import {
   deriveOrderStatus,
   itemStage,
@@ -471,6 +472,17 @@ export function OrderManagement() {
                       <p className="text-xs">Pago: {formatBRL(selectedOrder.paymentAmountMismatch.paid)} · Valor do pedido: {formatBRL(selectedOrder.paymentAmountMismatch.expected)}</p>
                     )}
                     <p className="text-xs opacity-80">Não compre nem envie antes de conferir no Mercado Pago (pagamento {selectedOrder.paymentId}).</p>
+                  </div>
+                </div>
+              )}
+
+              {selectedOrder.paymentStatusDetail && selectedOrder.paymentStatus === 'rejected' && selectedOrder.status === 'pending' && (
+                <div className="mx-10 mt-8 flex items-start gap-3 p-5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900">
+                  <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
+                  <div className="text-sm">
+                    <p className="font-bold">Última tentativa de pagamento recusada</p>
+                    <p className="text-xs">Motivo: {rejectionLabel(selectedOrder.paymentStatusDetail)}</p>
+                    <p className="text-xs opacity-80">Recuperação: orientar outro cartão ou Pix; não pedir para repetir o mesmo cartão sem mudar nada.</p>
                   </div>
                 </div>
               )}
