@@ -19,3 +19,9 @@ export async function getAdminDb() {
   adminDb = getFirestore();
   return adminDb;
 }
+
+export async function getAdminAuth() {
+  await getAdminDb();
+  const { getAuth } = await import('firebase-admin/auth');
+  return getAuth();
+}
