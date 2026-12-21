@@ -423,9 +423,11 @@ function CheckoutContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionItems]);
 
-  // AddPaymentInfo: ao entrar no pagamento e a cada troca de método.
+  // AddPaymentInfo: uma vez por sessão de checkout (troca de método não repete o evento).
   useEffect(() => {
     if (currentStep !== 'pagamento') return;
+    if (sessionStorage.getItem('api_tracked')) return;
+    sessionStorage.setItem('api_tracked', '1');
     trackEvent('AddPaymentInfo', { value: totalGeral, currency: 'BRL', content_ids: contentIds(), content_type: 'product', num_items: numItems(), payment_method: paymentMethod });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentStep, paymentMethod]);
