@@ -55,13 +55,13 @@ function decodeDoc(doc: any): Record<string, any> {
   return { id, ...decodeFields(doc?.fields || {}), _updateTime: doc?.updateTime };
 }
 
-async function fetchCollection(name: string, strict = false): Promise<Record<string, any>[]> {
+async function fetchCollection(name: string, strict = false, revalidate = 3600): Promise<Record<string, any>[]> {
   const docs: Record<string, any>[] = [];
   let pageToken = '';
   try {
     for (let page = 0; page < 10; page++) {
       const url = `${FIRESTORE_BASE}/${name}?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-      const res = await fetch(url, { next: { revalidate: 3600 }, signal: AbortSignal.timeout(5000) });
+      const res = await fetch(url, { next: { revalidate }, signal: AbortSignal.timeout(5000) });
       if (!res.ok) { if (strict) throw new Error(`Firestore ${name}: HTTP ${res.status}`); return docs; }
       const data: any = await res.json();
       for (const doc of data.documents || []) docs.push(decodeDoc(doc));
@@ -75,8 +75,8 @@ async function fetchCollection(name: string, strict = false): Promise<Record<str
   return docs;
 }
 
-export async function getPublishedProducts(strict = false): Promise<Record<string, any>[]> {
-  const products = await fetchCollection('products', strict);
+export async function getPublishedProducts(strict = false, revalidate = 3600): Promise<Record<string, any>[]> {
+  const products = await fetchCollection('products', strict, revalidate);
   // Mesma regra da loja: despublicado some do catálogo.
   return products.filter((p) => p.id && p.name && p.published !== false);
 }

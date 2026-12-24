@@ -29,7 +29,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { cn } from '@/lib/utils';
-import { productMatchesSearch } from '@/lib/product-search';
+import { productMatchesSearch, searchColorImage } from '@/lib/product-search';
 
 function AllProductsPageInner() {
   const searchParams = useSearchParams();
@@ -205,8 +205,14 @@ function AllProductsPageInner() {
               </div>
               
               <div className="flex items-center gap-6">
-                <span className="text-[10px] font-bold text-primary/30 uppercase tracking-widest hidden sm:block">
-                  Exibindo {filteredAndSortedProducts.length} produtos
+                {/* Contagem da mesma lista que vira card, visível também
+                    no celular: número e grid nunca divergem. */}
+                <span className="text-[10px] font-bold text-primary/30 uppercase tracking-widest">
+                  {isLoading
+                    ? 'Carregando produtos…'
+                    : filteredAndSortedProducts.length === 1
+                      ? '1 produto encontrado'
+                      : `${filteredAndSortedProducts.length} produtos encontrados`}
                 </span>
                 
                 <div className="flex items-center gap-3">
@@ -256,9 +262,10 @@ function AllProductsPageInner() {
               ) : filteredAndSortedProducts.length > 0 ? (
                 <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-10">
                   {filteredAndSortedProducts.map((product) => (
-                    <ProductCard 
+                    <ProductCard
                       key={product.id}
                       {...product}
+                      pinnedImage={searchQuery ? searchColorImage(product, searchQuery) || undefined : undefined}
                       onAddToCart={(selectedP) => {
                         addToCart(selectedP || product);
                       }}

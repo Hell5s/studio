@@ -48,3 +48,47 @@ export function productMatchesSearch(product: any, query: string): boolean {
   const haystack = productSearchText(product);
   return tokens.every((token) => haystack.includes(token));
 }
+
+const variationImageUrl = (variation: any): string | null => {
+  if (typeof variation?.image === 'string' && variation.image) return variation.image;
+  if (Array.isArray(variation?.images)) {
+    for (const img of variation.images) {
+      const url = typeof img === 'string' ? img : img?.url || img?.originalUrl;
+      if (typeof url === 'string' && url) return url;
+    }
+  }
+  return null;
+};
+
+// Foto da cor buscada, para o card da busca não girar fotos de outras
+// cores: quem busca "branco" tem que ver a peça branca, não amarela,
+// vermelha ou verde passando no card. Só cor disponível entra. Cor
+// composta buscada pela metade também fixa ("azul" acha "Azul marinho",
+// "verde" acha "Verde militar"), senão o card volta a girar outras cores;
+// match completo vence o parcial e, entre completos, o mais específico
+// vence ("verde militar" fixa o militar, não o verde puro). Sem cor na
+// busca ou sem foto da variação, retorna null e o card segue o normal.
+export function searchColorImage(product: any, query: string): string | null {
+  const queryTokens = new Set(normalizeSearchText(query).split(' ').filter(Boolean));
+  if (queryTokens.size === 0) return null;
+
+  let best: { complete: boolean; matched: number; image: string } | null = null;
+  for (const variation of productVariations(product)) {
+    if (variation?.soldOut === true) continue;
+    const colorTokens = normalizeSearchText(variation?.color).split(' ').filter(Boolean);
+    if (colorTokens.length === 0) continue;
+    const matched = colorTokens.filter((token) => queryTokens.has(token)).length;
+    if (matched === 0) continue;
+    const image = variationImageUrl(variation);
+    if (!image) continue;
+    const complete = matched === colorTokens.length;
+    if (
+      !best ||
+      (complete && !best.complete) ||
+      (complete === best.complete && matched > best.matched)
+    ) {
+      best = { complete, matched, image };
+    }
+  }
+  return best?.image ?? null;
+}

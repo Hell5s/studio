@@ -31,6 +31,8 @@ interface ProductCardProps {
   images?: any[];
   stock?: any;
   soldOutSizes?: string[];
+  // Foto fixada (busca por cor): card mostra só ela, sem girar outras cores.
+  pinnedImage?: string;
 }
 
 // A etiqueta "Novo" só vale para produtos cadastrados nos últimos 30 dias.
@@ -57,7 +59,8 @@ export const ProductCard = React.memo(function ProductCard({
   createdAt,
   images,
   stock,
-  soldOutSizes
+  soldOutSizes,
+  pinnedImage
 }: ProductCardProps) {
   const soldOut = isSoldOut({ stock, sizes, colors, variations, soldOutSizes });
   const visibleBadge = badge?.trim().toLowerCase() === 'novo' && !isRecent(createdAt) ? undefined : badge;
@@ -71,7 +74,7 @@ export const ProductCard = React.memo(function ProductCard({
 
   useEffect(() => {
     setHasError(false);
-  }, [image]);
+  }, [image, pinnedImage]);
 
   const favoriteRef = useMemo(() => {
     if (!db || !user?.uid || !stringId) return null;
@@ -137,15 +140,19 @@ export const ProductCard = React.memo(function ProductCard({
     }
   };
 
-  const url = getItemImageUrl(image);
+  const pinnedUrl = pinnedImage ? getItemImageUrl(pinnedImage) : null;
+  const url = pinnedUrl || getItemImageUrl(image);
   const isValidUrl = url && typeof url === 'string' && url.length > 0 && (url.startsWith('http') || url.startsWith('/'));
   const discount = oldPrice && oldPrice > price ? Math.round((1 - price / oldPrice) * 100) : 0;
 
   // Fotos do produto passando no card: no hover (computador) ou quando o card está na tela (celular).
+  // Com foto fixada (busca por cor), a galeria é só ela: nada de girar
+  // foto de outra cor na frente de quem buscou aquela cor.
   const gallery = useMemo(() => {
+    if (pinnedUrl) return [pinnedUrl];
     const all = [url, ...(images || []).map(getItemImageUrl)].filter((u): u is string => typeof u === 'string' && /^(https?:)?\//.test(u));
     return Array.from(new Set(all)).slice(0, 5);
-  }, [url, images]);
+  }, [url, images, pinnedUrl]);
   const SLIDE_MS = 2200;
   const [slide, setSlide] = useState(0);
   const [playing, setPlaying] = useState(false);
