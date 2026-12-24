@@ -29,6 +29,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { cn } from '@/lib/utils';
+import { productMatchesSearch } from '@/lib/product-search';
 
 function AllProductsPageInner() {
   const searchParams = useSearchParams();
@@ -49,9 +50,12 @@ function AllProductsPageInner() {
 
   const allProductsQuery = useMemoFirebase(() => {
     if (!db) return null;
+    // A busca é no cliente sobre o catálogo inteiro: o teto precisa ficar
+    // bem acima do tamanho do catálogo, senão peça cadastrada some da
+    // busca sem aviso (era limit(80) com 80 produtos na base).
     return query(
-      collection(db, 'products'), 
-      limit(80)
+      collection(db, 'products'),
+      limit(500)
     );
   }, [db]);
 
@@ -64,11 +68,11 @@ function AllProductsPageInner() {
     // Produto despublicado some da vitrine de verdade.
     let result = products.filter(p => p.published !== false);
 
-    // Busca (?q=): nome/categoria, sem diferenciar acento nem caixa.
+    // Busca (?q=): nome, categoria, cor e tamanho disponíveis, sem
+    // diferenciar acento nem caixa ("branco" e "amora branco" acham a peça
+    // do criativo; cor esgotada não é anunciada pela busca).
     if (searchQuery) {
-      const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const q = norm(searchQuery);
-      result = result.filter(p => norm(`${p.name || ''} ${p.category || ''} ${(p.categories || []).join(' ')}`).includes(q));
+      result = result.filter(p => productMatchesSearch(p, searchQuery));
     }
 
     // Filtro por Tamanho
@@ -186,7 +190,7 @@ function AllProductsPageInner() {
               <span className="text-[10px] font-bold uppercase tracking-[0.6em] text-accent">Coleção Completa</span>
             </div>
             <h1 className="text-4xl md:text-7xl font-headline font-bold text-primary leading-[0.95] tracking-tighter">
-              Todos os Produtos
+              {searchQuery ? `Resultados para “${searchQuery}”` : 'Todos os Produtos'}
             </h1>
           </div>
         </section>
@@ -268,10 +272,16 @@ function AllProductsPageInner() {
                     Nenhum resultado encontrado
                   </h3>
                   <p className="text-sm text-muted-foreground italic font-light">
-                    Tente ajustar seus filtros para encontrar o que procura.
+                    {searchQuery
+                      ? `Nada encontrado para “${searchQuery}”. Tente o nome da peça ou uma cor, como “vestido branco”.`
+                      : 'Tente ajustar seus filtros para encontrar o que procura.'}
                   </p>
-                  {(selectedSizes.length > 0 || sortOrder !== 'recent') && (
-                    <Button 
+                  {searchQuery ? (
+                    <Button asChild className="mt-8 rounded-full bg-primary text-white text-[10px] font-bold uppercase tracking-widest h-12 px-8">
+                      <Link href="/produtos">Ver todos os produtos</Link>
+                    </Button>
+                  ) : (selectedSizes.length > 0 || sortOrder !== 'recent') && (
+                    <Button
                       onClick={clearFilters}
                       className="mt-8 rounded-full bg-primary text-white text-[10px] font-bold uppercase tracking-widest h-12 px-8"
                     >

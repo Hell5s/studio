@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/checkout-idempotency.test.ts tests/order-dedupe.test.ts tests/pixel-dedup.test.ts"
+    "test": "tsx --test tests/checkout-idempotency.test.ts tests/order-dedupe.test.ts tests/pixel-dedup.test.ts tests/product-search-variations.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1171.0",

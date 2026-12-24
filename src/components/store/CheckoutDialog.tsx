@@ -127,16 +127,20 @@ export function CheckoutDialog({ open, onOpenChange, cartItems, onUpdateQuantity
       return;
     }
 
-    // InitiateCheckout no clique; a flag evita que /checkout dispare de novo.
-    trackEvent('InitiateCheckout', {
-      value: payable,
-      currency: 'BRL',
-      content_ids: cartItems.map(it => String(it.productId || it.id)),
-      contents: cartItems.map(it => ({ id: String(it.productId || it.id), quantity: it.quantity || 1, item_price: Number(it.price) || 0 })),
-      content_type: 'product',
-      num_items: cartItems.reduce((n, it) => n + (it.quantity || 1), 0),
-    });
-    sessionStorage.setItem('ic_tracked', '1');
+    // InitiateCheckout uma vez por sessão: clique repetido em FINALIZAR (voltar
+    // ao carrinho e clicar de novo) não repete o evento, e /checkout também não.
+    if (!sessionStorage.getItem('ic_tracked')) {
+      sessionStorage.setItem('ic_tracked', '1');
+      trackEvent('InitiateCheckout', {
+        value: payable,
+        currency: 'BRL',
+        content_ids: cartItems.map(it => String(it.productId || it.id)),
+        contents: cartItems.map(it => ({ id: String(it.productId || it.id), quantity: it.quantity || 1, item_price: Number(it.price) || 0 })),
+        content_type: 'product',
+        num_items: cartItems.reduce((n, it) => n + (it.quantity || 1), 0),
+        ...(user?.email ? { user_data: { email: user.email } } : {}),
+      });
+    }
 
     // Direto para o checkout, sem tela de login no caminho: quem não tem conta
     // entra como visitante (sessão anônima). Login continua disponível pelo

@@ -1,4 +1,7 @@
 import { toNumber } from '@/lib/pricing';
+import { productVariations } from '@/lib/product-variations';
+
+export { productVariations };
 
 export const MAX_INSTALLMENTS = 10;
 export const DEFAULT_LOW_STOCK = 5;
@@ -30,15 +33,11 @@ export function sizeLabel(size: string): string {
 // esgotadas, ou todos os tamanhos esgotados.
 const normKey = (v: any) => String(v ?? '').trim().toLowerCase();
 
-export function productVariations(product: any): any[] {
-  if (Array.isArray(product?.variations) && product.variations.length > 0) return product.variations;
-  if (Array.isArray(product?.colors)) return product.colors.map((c: string) => ({ color: c, image: product.image }));
-  return [];
-}
-
+// productVariations (de @/lib/product-variations) já remove cor duplicada
+// do cadastro, preferindo a variação comprável.
 export function isColorSoldOut(product: any, colorOrVariation: any): boolean {
   if (colorOrVariation && typeof colorOrVariation === 'object') return colorOrVariation.soldOut === true;
-  const variation = (Array.isArray(product?.variations) ? product.variations : [])
+  const variation = productVariations(product)
     .find((v: any) => normKey(v?.color) === normKey(colorOrVariation));
   return variation?.soldOut === true;
 }
