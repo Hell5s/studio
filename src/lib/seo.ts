@@ -2,6 +2,7 @@
 // (mesma leitura pública que a loja faz no navegador, sem chave nem segredo)
 // para gerar sitemap, metadata e JSON-LD com dados reais do cadastro.
 import { toNumber } from './pricing';
+import { productVariations } from './product-variations';
 
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.todabelaoficial.com.br';
 export const SITE_NAME = 'Toda Bela';
@@ -89,11 +90,7 @@ export async function getCategories(strict = false): Promise<Record<string, any>
 export function isProductSoldOut(product: any): boolean {
   if (!product) return false;
   if (product.stock !== undefined && product.stock !== null && product.stock !== '' && toNumber(product.stock) <= 0) return true;
-  const variations = Array.isArray(product.variations) && product.variations.length > 0
-    ? product.variations
-    : Array.isArray(product.colors)
-      ? product.colors.map((color: string) => ({ color }))
-      : [];
+  const variations = productVariations(product);
   if (variations.length > 0 && variations.every((v: any) => v?.soldOut === true)) return true;
   const sizes = Array.isArray(product.sizes) ? product.sizes.filter(Boolean) : [];
   const soldOutSizes = Array.isArray(product.soldOutSizes) ? product.soldOutSizes : [];

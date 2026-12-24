@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { cn, getItemImageUrl } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import Image from 'next/image';
-import { isSoldOut, isColorSoldOut, isSizeSoldOut } from './product-detail/utils';
+import { isSoldOut, isColorSoldOut, isSizeSoldOut, productVariations } from './product-detail/utils';
 
 interface QuickAddPopoverProps {
   product: any;
@@ -28,15 +28,7 @@ export function QuickAddPopover({ product, onConfirm, trigger }: QuickAddPopover
 
   const imageUrl = useMemo(() => getItemImageUrl(product.image), [product.image]);
 
-  const colorVariations = useMemo(() => {
-    if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
-      return product.variations;
-    }
-    if (product.colors && Array.isArray(product.colors)) {
-      return product.colors.map((c: string) => ({ color: c, image: product.image }));
-    }
-    return [];
-  }, [product]);
+  const colorVariations = useMemo(() => productVariations(product), [product]);
 
   const soldOut = isSoldOut(product);
   const hasSizes = product.sizes && Array.isArray(product.sizes) && product.sizes.length > 0;

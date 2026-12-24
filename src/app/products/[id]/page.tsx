@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { useCart } from '@/contexts/CartContext';
 import { isSoldOut } from '@/components/store/product-detail/utils';
+import { visibleProductImages } from '@/lib/product-variations';
 
 export default function ProductDetailPage() {
   const { id } = useParams();
@@ -135,8 +136,8 @@ export default function ProductDetailPage() {
             <div className="lg:col-span-8">
               {/* Celular: nome e preço no alto, antes das fotos */}
               <ProductHeading product={product} as="h1" className="lg:hidden mb-5" />
-              <ProductGallery 
-                images={product.images || [product.image]} 
+              <ProductGallery
+                images={visibleProductImages(product)}
                 name={product.name} 
                 productId={product.id}
                 activeVariation={selectedVariation}
