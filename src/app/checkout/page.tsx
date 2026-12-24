@@ -419,14 +419,18 @@ function CheckoutContent() {
     initiatedRef.current = true;
     if (sessionStorage.getItem('ic_tracked')) return;
     sessionStorage.setItem('ic_tracked', '1');
-    trackEvent('InitiateCheckout', { value: subtotal, currency: 'BRL', content_ids: contentIds(), contents: contents(), content_type: 'product', num_items: numItems() });
+    trackEvent('InitiateCheckout', { value: subtotal, currency: 'BRL', content_ids: contentIds(), contents: contents(), content_type: 'product', num_items: numItems(), ...((identificacao.email || user?.email) ? { user_data: { email: identificacao.email || user?.email, phone: identificacao.telefone || undefined } } : {}) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionItems]);
 
-  // AddPaymentInfo: ao entrar no pagamento e a cada troca de método.
+  // AddPaymentInfo: uma vez por sessão de checkout (troca de método não repete o evento).
   useEffect(() => {
     if (currentStep !== 'pagamento') return;
-    trackEvent('AddPaymentInfo', { value: totalGeral, currency: 'BRL', content_ids: contentIds(), content_type: 'product', num_items: numItems(), payment_method: paymentMethod });
+    if (sessionStorage.getItem('api_tracked')) return;
+    sessionStorage.setItem('api_tracked', '1');
+    // user_data (e-mail/telefone da identificação) vai só ao servidor, com hash
+    // na rota CAPI — é o que faltava para EMQ sair de ~0% nesses campos.
+    trackEvent('AddPaymentInfo', { value: totalGeral, currency: 'BRL', content_ids: contentIds(), content_type: 'product', num_items: numItems(), payment_method: paymentMethod, user_data: { email: identificacao.email || user?.email || undefined, phone: identificacao.telefone || undefined } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentStep, paymentMethod]);
 
