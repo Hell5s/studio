@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Truck, Loader2 } from 'lucide-react';
 import { doc } from 'firebase/firestore';
 import { useDoc, useFirestore, useMemoFirebase } from '@/firebase';
@@ -37,18 +37,9 @@ export function ShippingCalculator({ subtotal }: { subtotal: number }) {
     }
   };
 
-  // Pré-preenche com o CEP já informado antes (nesta ou em outra visita ao produto).
-  const restoredRef = useRef(false);
-  useEffect(() => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
-    try {
-      const saved = localStorage.getItem(CEP_STORAGE_KEY);
-      if (saved) onCep(saved);
-    } catch {}
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+  // Sem pré-preenchimento: o campo abre vazio e prazo só aparece depois
+  // que a própria cliente digita o CEP dela. CEP restaurado de outra
+  // sessão/pessoa mostrava prazo de outra cidade como se fosse o dela.
   const options: any[] = settings?.options || [];
   const threshold = uf ? freeShippingThreshold(settings, uf) : 0;
 

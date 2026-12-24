@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { 
   Instagram, MessageCircle, Mail, ShieldCheck, Truck, RefreshCcw, 
-  CreditCard, Sparkles, Facebook, Youtube, Gift, Heart, Package, 
-  Clock, Star, Percent 
+  CreditCard, Sparkles, Facebook, Youtube, Gift, Heart, Package,
+  Clock, Star, Percent, MapPin
 } from 'lucide-react';
 import { LogoMark } from './LogoMark';
 import { OrderTrackingDialog } from './OrderTrackingDialog';
@@ -221,24 +221,46 @@ export function Footer() {
               )
             ))}
 
-            {/* Coluna Contato */}
+            {/* Coluna Contato: no celular ocupa a largura toda, senão o
+                e-mail cortava na borda da tela. */}
             {footer?.showContactColumn !== false && (
-              <div className="space-y-6">
+              <div className="space-y-6 col-span-2 md:col-span-1 min-w-0">
                 <h5 className="text-xs font-black uppercase tracking-[0.3em]" style={{ color: accentColor }}>{footer?.contactTitle || 'Contato'}</h5>
                 <div className="space-y-5">
                   {(
-                    <button onClick={handleOpenWhatsApp} className="flex items-center gap-3 group text-left">
-                      <div className="h-8 w-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-all group-hover:bg-white" style={{ color: accentColor }}>
+                    <button onClick={handleOpenWhatsApp} className="flex items-center gap-3 group text-left max-w-full">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-all group-hover:bg-white" style={{ color: accentColor }}>
                         <MessageCircle className="h-3.5 w-3.5" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs text-white/70 uppercase font-black tracking-widest">WhatsApp</p>
-                        <p className="text-sm text-white font-bold">{settings?.whatsapp || WHATSAPP_OFICIAL_EXIBICAO}</p>
+                        <p className="text-sm text-white font-bold break-words">{settings?.whatsapp || WHATSAPP_OFICIAL_EXIBICAO}</p>
                       </div>
                     </button>
                   )}
-                  {settings?.businessHours && (
-                    <p className="text-xs text-white/70 font-bold">{settings.businessHours}</p>
+                  {/* Endereço e horário só aparecem se cadastrados no
+                      painel: nada de dado inventado no rodapé. */}
+                  {settings?.address?.trim() && (
+                    <div className="flex items-start gap-3 max-w-full">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-white/10 border border-white/15 flex items-center justify-center" style={{ color: accentColor }}>
+                        <MapPin className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs text-white/70 uppercase font-black tracking-widest">Endereço</p>
+                        <p className="text-sm text-white font-bold break-words">{settings.address.trim()}</p>
+                      </div>
+                    </div>
+                  )}
+                  {settings?.businessHours?.trim() && (
+                    <div className="flex items-start gap-3 max-w-full">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-white/10 border border-white/15 flex items-center justify-center" style={{ color: accentColor }}>
+                        <Clock className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs text-white/70 uppercase font-black tracking-widest">Horário de atendimento</p>
+                        <p className="text-sm text-white font-bold break-words">{settings.businessHours.trim()}</p>
+                      </div>
+                    </div>
                   )}
                   {exchangeHref && (
                     <a href={exchangeHref} target="_blank" rel="noopener noreferrer" className="inline-block rounded-full border border-white/40 px-4 py-2 text-xs font-bold uppercase tracking-widest text-white hover:bg-white hover:text-primary transition-colors">
@@ -246,13 +268,13 @@ export function Footer() {
                     </a>
                   )}
                   {settings?.contactEmail && (
-                    <button onClick={() => window.location.href = `mailto:${settings.contactEmail}`} className="flex items-center gap-3 group text-left">
-                      <div className="h-8 w-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-all group-hover:bg-white" style={{ color: accentColor }}>
+                    <button onClick={() => window.location.href = `mailto:${settings.contactEmail}`} className="flex items-center gap-3 group text-left max-w-full">
+                      <div className="h-8 w-8 shrink-0 rounded-full bg-white/10 border border-white/15 flex items-center justify-center transition-all group-hover:bg-white" style={{ color: accentColor }}>
                         <Mail className="h-3.5 w-3.5" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs text-white/70 uppercase font-black tracking-widest">E-mail</p>
-                        <p className="text-sm text-white font-bold">{settings.contactEmail}</p>
+                        <p className="text-sm text-white font-bold break-all">{settings.contactEmail}</p>
                       </div>
                     </button>
                   )}
