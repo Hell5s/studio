@@ -36,6 +36,7 @@ import { useFirestore, updateDocumentNonBlocking } from '@/firebase';
 import { adminGenerateProductDescription } from '@/ai/flows/admin-generate-product-description-flow';
 import { Badge } from '@/components/ui/badge';
 import { uploadImage } from '@/lib/uploadImage';
+import { preservedSlugAliases, productSlug } from '@/lib/product-slug';
 import { cn, getItemImageUrl } from '@/lib/utils';
 
 interface EditProductDialogProps {
@@ -196,6 +197,14 @@ export function EditProductDialog({ product, open, onOpenChange }: EditProductDi
 
     updateDocumentNonBlocking(docRef, {
       ...formData,
+      // Slug sempre do nome atual; nome anterior vira alias para o
+      // link já compartilhado continuar resolvendo após renomear.
+      // Só edição real (product com id) preserva alias; campos
+      // antigos espalhados do product são limpos (consolidados acima).
+      slug: productSlug(formData.name),
+      slugAliases: product?.id ? preservedSlugAliases(product, formData.name) : [],
+      previousSlugs: [],
+      aliases: [],
       price: parsePrice(String(product.price)),
       oldPrice: formData.oldPrice ? parsePrice(formData.oldPrice) : null,
       stock: Number(formData.stock) || 0,

@@ -44,6 +44,7 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { privateProductRef, splitProductPayload } from '@/lib/product-private';
+import { preservedSlugAliases, productSlug } from '@/lib/product-slug';
 import { doc, serverTimestamp, collection, getDocs, query, orderBy, where, arrayUnion, arrayRemove, getDoc, addDoc, setDoc, Timestamp, onSnapshot } from 'firebase/firestore';
 import { useFirestore, updateDocumentNonBlocking, useMemoFirebase, useCollection, errorEmitter, FirestorePermissionError } from '@/firebase';
 import { adminGenerateProductDescription } from '@/ai/flows/admin-generate-product-description-flow';
@@ -439,6 +440,16 @@ export function AddProductDialog({ open, onOpenChange, product }: AddProductDial
     const payload = {
       ...formData,
       id: productId,
+      // Slug sempre do nome atual; forma anterior vira alias para o
+      // link já compartilhado continuar resolvendo após renomear.
+      // Só edição real (isEdit = product com id) preserva: duplicar
+      // passa a cópia sem id pelo mesmo formulário e ela nasce sem
+      // slug/alias do original. Campos antigos são consolidados em
+      // slugAliases e limpos para não vazarem de um cadastro a outro.
+      slug: productSlug(formData.name),
+      slugAliases: isEdit ? preservedSlugAliases(product, formData.name) : [],
+      previousSlugs: [],
+      aliases: [],
       price: parseSafeNumber(formData.price),
       oldPrice: formData.oldPrice ? parseSafeNumber(formData.oldPrice) : null,
       cost: parseSafeNumber(formData.cost),

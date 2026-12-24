@@ -28,6 +28,7 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { privateProductRef, splitProductPayload } from '@/lib/product-private';
+import { preservedSlugAliases, productSlug } from '@/lib/product-slug';
 import { useFirestore } from '@/firebase';
 import { doc, setDoc, serverTimestamp, getDocs, query, collection, orderBy, onSnapshot } from 'firebase/firestore';
 import { uploadImage } from '@/lib/uploadImage';
@@ -211,6 +212,15 @@ export function ProductForm({ initialData, onSuccess }: ProductFormProps) {
       const payload = {
         ...formData,
         id,
+        // Slug sempre do nome atual; nome anterior vira alias para o
+        // link já compartilhado continuar resolvendo após renomear.
+        // Só edição real (initialData com id) preserva: cópia sem id
+        // nasce sem slug/alias do original, e os campos antigos
+        // espalhados do initialData são limpos (consolidados acima).
+        slug: productSlug(formData.name),
+        slugAliases: initialData?.id ? preservedSlugAliases(initialData, formData.name) : [],
+        previousSlugs: [],
+        aliases: [],
         price: parseSafeNumber(formData.price),
         oldPrice: formData.oldPrice ? parseSafeNumber(formData.oldPrice) : null,
         cost: parseSafeNumber(formData.cost),
