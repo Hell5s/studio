@@ -20,7 +20,7 @@ import { SizeGuide, SizeMeasuresOpen } from './SizeGuide';
 import { whatsappHref } from '@/lib/whatsapp';
 import { ProductHeading } from './ProductHeading';
 import { ShippingCalculator } from './ShippingCalculator';
-import { formatBRL, sizeLabel, isSoldOut, isColorSoldOut, isSizeSoldOut } from './utils';
+import { formatBRL, sizeLabel, isSoldOut, isColorSoldOut, isSizeSoldOut, productVariations } from './utils';
 import { trackEvent } from '@/lib/metaPixel';
 
 interface ProductInfoProps {
@@ -56,15 +56,9 @@ export function ProductInfo({ product, onAddToCart, onColorSelect }: ProductInfo
   const [isMixingColors, setIsMixingColors] = useState(false);
   const [colorCounts, setColorCounts] = useState<Record<number, number>>({});
 
-  const colorVariations = useMemo(() => {
-    if (product.variations && Array.isArray(product.variations) && product.variations.length > 0) {
-      return product.variations;
-    }
-    if (product.colors && Array.isArray(product.colors)) {
-      return product.colors.map((c: string) => ({ color: c, image: product.image }));
-    }
-    return [];
-  }, [product]);
+  // Uma opção por cor: cadastro duplicado (dois "Preto" no Amora, um com
+  // foto vermelha) não vira dois botões iguais para a cliente.
+  const colorVariations = useMemo(() => productVariations(product), [product]);
 
   const soldOut = isSoldOut(product);
 
