@@ -80,10 +80,17 @@ export function ProductManagement() {
   }, [products, searchTerm, selectedCategory, categories]);
 
   const handleDuplicate = (p: any) => {
-    const duplicatedProduct = { 
-      ...p, 
-      id: undefined, 
-      name: `${p.name} (Cópia)` 
+    const duplicatedProduct = {
+      ...p,
+      id: undefined,
+      // Cópia é peça nova: não herda slug nem aliases do original,
+      // senão sequestra o link antigo (e quebra o legado por
+      // ambiguidade) se o original despublicar.
+      slug: undefined,
+      slugAliases: [],
+      previousSlugs: [],
+      aliases: [],
+      name: `${p.name} (Cópia)`
     };
     setEditingProduct(duplicatedProduct);
   };
