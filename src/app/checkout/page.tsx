@@ -47,6 +47,7 @@ import {
   preparePaymentAttempt,
 } from '@/lib/payment-idempotency';
 import { trackEvent } from '@/lib/metaPixel';
+import { whatsappHref } from '@/lib/whatsapp';
 import { PRIVATE_PRODUCT_FIELDS } from '@/lib/product-private';
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
 
@@ -1767,6 +1768,10 @@ function CheckoutContent() {
                           <span className="text-center">Boleto</span>
                         </button>
                       </div>
+
+                      <a href={whatsappHref('Oi! Quero finalizar minha compra na Toda Bela.', storeSettings?.whatsapp)} target="_blank" rel="noopener noreferrer" className="block text-center text-[13px] font-bold text-green-700 underline underline-offset-4 py-2">
+                        Prefere comprar pelo WhatsApp? Fale com a gente
+                      </a>
 
                       {paymentMethod === 'pix' && (
                         <div className="flex flex-col items-center gap-6 py-6 md:py-8">
