@@ -148,9 +148,9 @@ export function calcOrderTotal(subtotal: number, discount: number, shipping: num
   return Math.max(0, roundMoney(toNumber(subtotal) - cappedDiscount + Math.max(0, toNumber(shipping))));
 }
 
-// Desconto no Pix aprovado pelo dono em 16/12/2026: 10% somente nos produtos
-// com custo confirmado (Camélia e Glamour). Para desligar, esvaziar a lista;
-// para expandir, adicionar o ID do produto após auditar custo e frete dele.
+// Desconto no Pix: 10% em todos os produtos, aprovado pelo dono em 26/12/2026
+// (antes, desde 16/12, só Camélia e Glamour). Para voltar a limitar, trocar
+// hasPixDiscount para conferir a lista abaixo.
 export const PIX_DISCOUNT_RATE = 0.1;
 export const PIX_DISCOUNT_PRODUCT_IDS: string[] = [
   'prod-1790817093360', // Macaquinho Plus Size Camélia — R$ 149,90 → R$ 134,91 no Pix
@@ -158,7 +158,7 @@ export const PIX_DISCOUNT_PRODUCT_IDS: string[] = [
 ];
 
 export function hasPixDiscount(productId: string | undefined | null): boolean {
-  return !!productId && PIX_DISCOUNT_PRODUCT_IDS.includes(String(productId));
+  return !!productId;
 }
 
 // Preço de uma unidade no Pix, arredondado em centavos. É o valor exibido na
